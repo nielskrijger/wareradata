@@ -4,41 +4,18 @@ import type { ReactNode } from 'react'
 
 import type { MemberRanks, PlayerStat } from './members'
 
-import { useQueryState } from 'nuqs'
-import { use, useEffect, useState } from 'react'
+import { use, useState } from 'react'
 
-import { StemDot } from '@/components/detail/stem'
 import { UserHoverCard } from '@/components/user-hover-card'
 import { formatRank, topPercent } from '@/lib/format'
 import { HighlightedPlayerContext } from './highlighted-player-context'
-import { memberTicks } from './members'
-
 import { rankPosition } from './scale'
-import { TickLabel, TickMarker, TickTrack } from './tick-track'
+import { PinnedName, TickTrack } from './tick-track'
+import { useUrlPin } from './url-pin'
 
 export function HighlightedPlayerProvider({ children }: { children: ReactNode }) {
   const [hovered, setHovered] = useState<string | null>(null)
-  const [pinned, setPinned] = useQueryState('player', { history: 'push', scroll: false })
-
-  // A click anywhere but the ticks and the legend name releases the pin.
-  useEffect(() => {
-    if (!pinned) {
-      return
-    }
-
-    function release(e: globalThis.MouseEvent) {
-      if (!(e.target as Element).closest('[data-keeps-pin]')) {
-        void setPinned(null)
-      }
-    }
-
-    document.addEventListener('click', release)
-
-    return () => document.removeEventListener('click', release)
-  }, [pinned, setPinned])
-
-  // Skips a pin that changes nothing, so it adds no history entry.
-  const pin = (id: string | null) => id !== pinned && void setPinned(id)
+  const [pinned, pin] = useUrlPin('player')
 
   return (
     <HighlightedPlayerContext value={{ hovered, pinned, hover: setHovered, pin }}>
@@ -48,37 +25,25 @@ export function HighlightedPlayerProvider({ children }: { children: ReactNode })
 }
 
 /**
- * The pinned player, with their player card and a button to unpin; for the
- * rank map legend.
+ * The pinned player, with their player card; for the rank map legend.
  */
 export function HighlightedPlayerName({ members }: { members: MemberRanks[] }) {
   const { pinned, pin } = use(HighlightedPlayerContext)
   const pinnedMember = members.find(m => m.id === pinned)
 
   return pinnedMember && (
-    <span className="text-foreground ml-2 inline-flex items-center gap-1.5" data-keeps-pin>
-      <span className="ring-card size-2.5 rounded-full bg-white ring-2" />
+    <PinnedName unpin={() => pin(null)}>
       <UserHoverCard userId={pinnedMember.id}>
         <span className="cursor-default underline decoration-dotted underline-offset-2">
           {pinnedMember.username}
         </span>
       </UserHoverCard>
-      <button
-        type="button"
-        aria-label="Unpin"
-        className="text-muted-foreground hover:text-foreground -my-1 px-1"
-        onClick={() => pin(null)}
-      >
-        ×
-      </button>
-    </span>
+    </PinnedName>
   )
 }
 
 /**
- * The members as ticks on a `stat` track. Pointing at a tick marks the
- * nearest member with a white tick and labels their rank; clicking pins them
- * as a white dot. While anyone is highlighted, the other ticks fade.
+ * The members as ticks on a `stat` track, by their rank among all players.
  */
 export function MemberTicks({ stat, members, players, color }: MemberTicksProps) {
   const { hovered, pinned, hover, pin } = use(HighlightedPlayerContext)
@@ -88,38 +53,33 @@ export function MemberTicks({ stat, members, players, color }: MemberTicksProps)
     return rank == null ? [] : [[rankPosition(rank, players), m.id]]
   })
 
-  const at = (id: string | null) => spots.find(([, m]) => m === id)?.[0]
-  const pinnedAt = at(pinned)
-  const hoveredAt = hovered === pinned ? undefined : at(hovered)
-  const labelled = members.find(m => m.id === (hoveredAt == null ? pinned : hovered))
-  const rank = labelled?.ranks[stat]
-
   return (
     <TickTrack
-      ticks={memberTicks(members, stat, players)}
+      spots={spots}
       // Big groups get fainter ticks so they don't turn into a solid bar.
       alpha={members.length > 60 ? 0.12 : 0.7}
       color={color}
-      faded={hovered != null || pinned != null}
-      spots={spots}
       hovered={hovered}
       hover={hover}
-      pick={pin}
-    >
-      {pinnedAt != null && <StemDot at={pinnedAt} color="white" className="z-10" />}
-      {hoveredAt != null && <TickMarker at={hoveredAt} />}
-      {labelled && rank != null && (
-        <TickLabel at={rankPosition(rank, players)}>
-          {labelled.username}
-          <span className="text-muted-foreground">
-            {' · '}
-            {formatRank(rank)}
-            {' · '}
-            {topPercent(rank, players)}
-          </span>
-        </TickLabel>
-      )}
-    </TickTrack>
+      pinned={pinned}
+      pin={pin}
+      label={(id) => {
+        const member = members.find(m => m.id === id)!
+        const rank = member.ranks[stat]!
+
+        return (
+          <>
+            {member.username}
+            <span className="text-muted-foreground">
+              {' · '}
+              {formatRank(rank)}
+              {' · '}
+              {topPercent(rank, players)}
+            </span>
+          </>
+        )
+      }}
+    />
   )
 }
 

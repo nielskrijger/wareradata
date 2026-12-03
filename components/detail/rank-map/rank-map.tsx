@@ -12,7 +12,7 @@ import { formatNumber, formatRank, ofFirst, plural, topPercent } from '@/lib/for
 import { cn } from '@/lib/utils'
 import { HighlightedPlayerName, MemberTicks } from './member-ticks'
 import { memberRanks } from './members'
-import { PeerTicks, RankMapViews, ViewTabs } from './peer-ticks'
+import { PeerTicks, PinnedPeerName, RankMapViews, ViewTabs } from './peer-ticks'
 import { peerRows, rowKey } from './peers'
 import { RANK_MARKS, rankPosition, VALUE_MARKS, valuePosition } from './scale'
 
@@ -131,7 +131,7 @@ export function RankMap({ name, groups, total, unit, peers: allPeers, members }:
             {' '}
             {peerSet && (
               <span className={hide('peers')}>
-                {formatNumber(peerSet.count + 1)} {unit}{peers.scope && ` ${peers.scope}`}
+                {formatNumber(peerSet.names.length + 1)} {unit}{peers.scope && ` ${peers.scope}`}
               </span>
             )}
             {(memberSet || !peers) && <span className={hide('members')}>{formatNumber(total)} {unit}</span>}
@@ -139,13 +139,14 @@ export function RankMap({ name, groups, total, unit, peers: allPeers, members }:
           <span className="text-muted-foreground ml-auto inline-flex items-center text-xs">
             {memberSet && views.length === 1 && memberSet.rows.length > 0
               && plural(memberSet.rows.length, memberSet.noun)}
-            {memberSet && <HighlightedPlayerName members={memberSet.rows} />}
+            {peerSet && <span className={hide('peers')}><PinnedPeerName peers={peerSet.names} /></span>}
+            {memberSet && <span className={hide('members')}><HighlightedPlayerName members={memberSet.rows} /></span>}
           </span>
         </div>
         {peerSet && memberSet && views.length > 1 && (
           <ViewTabs
             tabs={{
-              peers: { label: peerLabel, count: peerSet.count + 1 },
+              peers: { label: peerLabel, count: peerSet.names.length + 1 },
               members: { label: `${capitalize(memberSet.noun)}s`, count: memberSet.rows.length },
             }}
           />
@@ -220,7 +221,7 @@ function Row({ row, color, total, hide, members, peers }: RowProps) {
         {peers && (
           <div className={cn('absolute inset-0', hide('peers'))}>
             <Marks marks={MARKS.peers} />
-            <PeerTicks ticks={peers.ticks} peers={peers.names} color={color} />
+            <PeerTicks places={peers.places} peers={peers.names} color={color} />
             {peerRank != null && <Stem pct={valuePosition(value!, peers.max)} color={color} />}
           </div>
         )}

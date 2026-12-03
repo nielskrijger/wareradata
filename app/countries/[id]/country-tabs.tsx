@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import type { PagedResult } from '@/lib/query'
 import type { BattleRow, MURow, PartyRow, UserRow } from '@/lib/rows'
 
-import { Landmark, LayoutGrid, Shield, Swords, Users, Vote } from 'lucide-react'
+import { Landmark, Shield, Swords, Users, Vote } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import { BattlesTable } from '@/app/battles/battles-table'
@@ -14,13 +14,18 @@ import { MUsTable } from '@/app/mus/mus-table'
 import { PartiesTable } from '@/app/parties/parties-table'
 import { UsersTable } from '@/app/users/users-table'
 import { useTableTabs } from '@/components/data-table/use-table-url-state'
+import { RANKS_TAB } from '@/components/detail/rank-map/ranks-tab'
 import { FitTab, FitTabs } from '@/components/fit-tabs'
 
-const TABS = ['overview', 'government', 'citizens', 'mus', 'parties', 'battles'] as const
+/**
+ * 'ranks' was 'overview'; an old ?tab=overview link isn't a known tab, so it
+ * opens the default, which is Ranks.
+ */
+const TABS = ['ranks', 'government', 'citizens', 'mus', 'parties', 'battles'] as const
 
 interface Props {
   code: string
-  overview: ReactNode
+  ranks: ReactNode
 
   /**
    * Null for a country without a captured government, which then has no tab.
@@ -36,7 +41,7 @@ interface Props {
  * The country page's main tabs: the rank map, the government, and the scoped
  * tables, one at a time.
  */
-export function CountryTabs({ code, overview, government, citizens, mus, parties, battles }: Props) {
+export function CountryTabs({ code, ranks, government, citizens, mus, parties, battles }: Props) {
   const [tab, setTab] = useTableTabs(TABS)
 
   // Scroll to the tabs only when a non-default tab arrives via the URL (a deep
@@ -52,7 +57,7 @@ export function CountryTabs({ code, overview, government, citizens, mus, parties
       return
     }
 
-    if (tab === 'overview') {
+    if (tab === 'ranks') {
       return
     }
 
@@ -69,7 +74,7 @@ export function CountryTabs({ code, overview, government, citizens, mus, parties
   return (
     <div ref={tabsRef} className="scroll-mt-20 space-y-4">
       <FitTabs value={tab} onChange={selectTab} ids={government ? [...TABS] : TABS.filter(t => t !== 'government')}>
-        <FitTab value="overview" label="Overview" icon={<LayoutGrid />} />
+        <FitTab value="ranks" {...RANKS_TAB} />
         {government && <FitTab value="government" label="Government" icon={<Landmark />} />}
         <FitTab value="citizens" label="Citizens" icon={<Users />} count={citizens.total} />
         <FitTab value="mus" label="MUs" icon={<Shield />} count={mus.total} />
@@ -77,7 +82,7 @@ export function CountryTabs({ code, overview, government, citizens, mus, parties
         <FitTab value="battles" label="Battles" icon={<Swords />} count={battles.total} />
       </FitTabs>
 
-      {tab === 'overview' && overview}
+      {tab === 'ranks' && ranks}
       {tab === 'government' && government}
       {tab === 'citizens' && <UsersTable initial={citizens} baseFilter={scope} omitColumns={['countryCode']} />}
       {tab === 'mus' && <MUsTable initial={mus} baseFilter={scope} omitColumns={['countryName']} />}

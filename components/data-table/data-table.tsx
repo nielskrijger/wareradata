@@ -90,10 +90,10 @@ interface DataTableProps<TData extends RowData> {
   onRowHover?: (row: TData | null) => void
 
   /**
-   * Shown in place of the rows on the Overview tab, for a detail page's summary
-   * of the group the rows belong to.
+   * Shown in place of the rows on the Overview tab, under its own label and
+   * icon, for a detail page's summary of the group the rows belong to.
    */
-  overview?: ReactNode
+  overview?: Omit<ExtraTab, 'id'>
 
   /**
    * A tab after Overview showing a detail page's other content instead of the
@@ -262,10 +262,11 @@ function DataTableInner<TData extends RowData>({
       onChange={setView}
       counts={columnViewCount(columns)}
       extraTab={extraTab}
+      overview={overview}
     />
   )
 
-  const content = onExtraTab ? extraTab.content : view === 'overview' ? overview : null
+  const content = onExtraTab ? extraTab.content : view === 'overview' ? overview?.content : null
   if (content) {
     return (
       <div className="space-y-3">

@@ -34,25 +34,34 @@ interface Props {
    * it shows other rows rather than other columns.
    */
   extraTab?: Pick<ExtraTab, 'id' | 'label' | 'icon'>
+
+  /**
+   * Relabels the Overview tab when a detail page shows its own content there.
+   */
+  overview?: Pick<ExtraTab, 'label' | 'icon'>
 }
 
-function viewLabel(view: ColumnView): string {
-  return view === 'overview' ? 'Overview' : view === 'all' ? 'All columns' : CATEGORY_META[view].label
-}
+const DEFAULT_OVERVIEW: Pick<ExtraTab, 'label' | 'icon'> = { label: 'Overview', icon: <LayoutGrid /> }
 
-function viewIcon(view: ColumnView): ReactNode {
-  return view === 'overview' ? <LayoutGrid /> : view === 'all' ? <Columns3 /> : <CategoryIcon category={view} />
+function viewTab(view: ColumnView, overview = DEFAULT_OVERVIEW): Pick<ExtraTab, 'label' | 'icon'> {
+  if (view === 'overview') {
+    return overview
+  }
+
+  return view === 'all'
+    ? { label: 'All columns', icon: <Columns3 /> }
+    : { label: CATEGORY_META[view].label, icon: <CategoryIcon category={view} /> }
 }
 
 /**
  * One tab per column category, so a wide table shows one group at a time.
  */
-export function ColumnViewTabs({ views, value, onChange, counts, extraTab }: Props) {
+export function ColumnViewTabs({ views, value, onChange, counts, extraTab, overview }: Props) {
   return (
     <FitTabs value={value} onChange={onChange} ids={[...views, extraTab?.id ?? '']}>
       {views.map((view, index) => (
         <Fragment key={view}>
-          <FitTab value={view} label={viewLabel(view)} icon={viewIcon(view)} count={counts[view]} />
+          <FitTab value={view} {...viewTab(view, overview)} count={counts[view]} />
           {index === 0 && extraTab && (
             <>
               {/* Labelled before the column views are, so it reads as another table. */}

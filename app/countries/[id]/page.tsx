@@ -134,7 +134,7 @@ export default async function CountryDetailPage({ params }: PageProps) {
     >
       <CountryTabs
         code={c.code}
-        overview={(
+        ranks={(
           <RankMap
             name={c.name}
             total={countries.length}

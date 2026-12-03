@@ -71,7 +71,8 @@ export function ViewTabs({ tabs }: { tabs: Record<RankMapView, { label: string, 
 
   return (
     <Tabs value={view} onValueChange={next => show(next as RankMapView)}>
-      <TabsList className="mb-1">
+      {/* Switching views keeps either pin. */}
+      <TabsList className="mb-1" data-keeps-pin>
         {(['peers', 'members'] as const).map(v => (
           <TabsTab key={v} value={v} className="inline-flex items-baseline gap-1.5 first:pl-0">
             {tabs[v].label}

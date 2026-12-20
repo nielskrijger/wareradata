@@ -11,6 +11,7 @@ import {
   leadChanges,
   memberPotential,
   muPotential,
+  pillEffect,
   predictionDefaults,
   startingBars,
   totalAfter,
@@ -104,6 +105,35 @@ describe('predictionDefaults', () => {
     const nonsense = { MU_PREDICTION_BONUS: 'lots', MU_PREDICTION_PILL: 'all' }
 
     expect(predictionDefaults(nonsense)).toEqual({ bonus: 50, pill: 'max' })
+  })
+})
+
+describe('forecast pill countdown', () => {
+  function effect(hours: number, plan: Scenario['pill'] = 'max', fighter = REALXATION) {
+    return pillEffect(fighter, plan, RULES.pill, START, START + hours * HOUR_MS)
+  }
+
+  it('counts down at the selected instant and changes phase exactly at expiry', () => {
+    expect(effect(0)).toEqual({ status: 'buff', remaining: 8 * HOUR_MS, factor: 1.6 })
+    expect(effect(0.25).remaining).toBe(7.75 * HOUR_MS)
+    expect(effect(7.75).remaining).toBe(0.25 * HOUR_MS)
+    expect(effect(8)).toEqual({ status: 'debuff', remaining: 15.5 * HOUR_MS, factor: 0.4 })
+    expect(effect(8.25).remaining).toBe(15.25 * HOUR_MS)
+    expect(effect(23.5)).toEqual(effect(0))
+    expect(effect(24).remaining).toBe(7.5 * HOUR_MS)
+  })
+
+  it('applies the selected pill plan to fresh and existing effects', () => {
+    const ready = { ...REALXATION, buffEndsAt: null }
+    const debuffed = { ...ready, debuffEndsAt: START + 2 * HOUR_MS }
+    expect(effect(0, 'max', ready)).toEqual(effect(0))
+    expect(effect(0, 'as-is', ready).status).toBe('neither')
+    expect(effect(1, 'max', debuffed)).toEqual({ status: 'debuff', remaining: HOUR_MS, factor: 0.4 })
+    expect(effect(2, 'max', debuffed)).toEqual(effect(0))
+    expect(effect(2, 'as-is', debuffed).status).toBe('neither')
+    expect(effect(8, 'as-is').status).toBe('debuff')
+    expect(effect(23.5, 'as-is')).toEqual({ status: 'neither', remaining: 0, factor: 1 })
+    expect(effect(1, 'none')).toEqual({ status: null, remaining: 0, factor: 1 })
   })
 })
 

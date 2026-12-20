@@ -197,42 +197,39 @@ function hitCost(fighter: Fighter, rules: FightRules): number {
   return rules.healthPerHit * (1 - fighter.armor) * (1 - fighter.dodge)
 }
 
-/**
- * The pill's attack factor at a moment: up during its buff, down during the
- * debuff after it.
- */
-function pillFactor(fighter: Fighter, scenario: Scenario, rules: FightRules, start: number, at: number): number {
-  const { attack, buffHours, debuffHours } = rules.pill
-  if (scenario.pill === 'none') {
-    return 1
+export function pillEffect(fighter: Fighter, plan: PillPlan, pill: FightRules['pill'], start: number, at: number) {
+  const { attack, buffHours, debuffHours } = pill
+  const buff = (remaining: number) => ({ status: 'buff' as const, remaining, factor: 1 + attack })
+  const debuff = (remaining: number) => ({ status: 'debuff' as const, remaining, factor: 1 - attack })
+
+  if (plan === 'none') {
+    return { status: null, remaining: 0, factor: 1 }
   }
 
   if (fighter.buffEndsAt && at < fighter.buffEndsAt) {
-    return 1 + attack
+    return buff(fighter.buffEndsAt - at)
   }
 
   const debuffEndsAt = fighter.debuffEndsAt ?? (fighter.buffEndsAt && fighter.buffEndsAt + debuffHours * HOUR_MS)
   if (debuffEndsAt && at < debuffEndsAt) {
-    return 1 - attack
+    return debuff(debuffEndsAt - at)
   }
 
-  if (scenario.pill === 'as-is') {
-    return 1
+  const cycle = (buffHours + debuffHours) * HOUR_MS
+  if (plan === 'as-is' || cycle <= 0) {
+    return { status: 'neither' as const, remaining: 0, factor: 1 }
   }
 
-  // A new pill the moment the last debuff ends, or right away when clean.
-  const sincePill = (at - Math.max(debuffEndsAt ?? start, start)) % ((buffHours + debuffHours) * HOUR_MS)
+  // The next pill starts as soon as the debuff expires.
+  const elapsed = (at - Math.max(debuffEndsAt ?? start, start)) % cycle
+  const duration = buffHours * HOUR_MS
 
-  return sincePill < buffHours * HOUR_MS ? 1 + attack : 1 - attack
+  return elapsed < duration ? buff(duration - elapsed) : debuff(cycle - elapsed)
 }
 
 export const STEP_HOURS = 0.25
-
-/**
- * The hours ahead that forecast tables show, and how far the forecast runs.
- */
-export const HORIZONS = [0, 1, 2, 4, 8, 12, 24]
-export const FORECAST_HOURS = HORIZONS.at(-1)!
+export const FORECAST_HOURS = 24
+export const LAST_STEP = FORECAST_HOURS / STEP_HOURS
 
 /**
  * The health and hunger a member starts the forecast with: their last-read
@@ -273,7 +270,8 @@ export function memberPotential(
   for (let step = 0; step <= hours / STEP_HOURS; step++) {
     // A step's regen is hit as it comes in, so around the step's middle.
     const at = start + Math.max(0, step - 0.5) * STEP_HOURS * HOUR_MS
-    total += ((health + hunger * healthPerFood) / cost) * damage * pillFactor(fighter, scenario, rules, start, at)
+    const { factor } = pillEffect(fighter, scenario.pill, rules.pill, start, at)
+    total += ((health + hunger * healthPerFood) / cost) * damage * factor
     running.push(total)
 
     const help = step % (HELP_EVERY_HOURS / STEP_HOURS) === 0 ? HELP_HEALTH : 0

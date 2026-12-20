@@ -18,7 +18,10 @@ explanation on [/about](https://wareradata.com/about).
   damage. Choose **Compare MU** to add a second unit under the same conditions.
   The shaded gap follows the leading MU's colour. Hover to compare totals or
   tap the chart to pin a time. Tap the same point again to unpin it.
-  The URL keeps both the comparison and the members left out of each forecast.
+  The slider pins the same time in 15-minute steps. The roster shows damage
+  available now in orange and additional damage by the selected time in green.
+  Health and hunger show starting levels, and the buff timer follows the pin.
+  The URL keeps the pin, comparison and members left out of each forecast.
 - **Factories and employees**: every player's companies, production, wages and
   employee rosters, with per-employee net value per day.
 - **Advise** at `/users/:id/advise`: a to-do list for a player's companies,

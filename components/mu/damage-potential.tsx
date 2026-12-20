@@ -3,9 +3,10 @@
 import type { PotentialUnit } from '@/lib/combat/mu-members'
 import type { FightRules } from '@/lib/combat/potential'
 import type { OptionalColumn } from '@/lib/mu-compare-config'
+import type { Range } from '@/lib/query'
 
 import { X } from 'lucide-react'
-import { parseAsArrayOf, parseAsString, useQueryStates } from 'nuqs'
+import { parseAsArrayOf, parseAsInteger, parseAsString, useQueryState, useQueryStates } from 'nuqs'
 import { Suspense } from 'react'
 
 import { CompactNumber } from '@/components/cells/compact-number'
@@ -15,10 +16,17 @@ import { SidebarSection } from '@/components/detail/detail-sidebar'
 import { SectionHeading } from '@/components/detail/section-heading'
 import { InfoPopover } from '@/components/info-popover'
 import { Panel } from '@/components/panel'
-import { RelativeTime } from '@/components/relative-time'
 import { Button } from '@/components/ui/button'
-import { FORECAST_HOURS, HELP_EVERY_HOURS, muPotential, totalAfter, updateExclusions } from '@/lib/combat/potential'
+import {
+  FORECAST_HOURS,
+  HELP_EVERY_HOURS,
+  LAST_STEP,
+  muPotential,
+  totalAfter,
+  updateExclusions,
+} from '@/lib/combat/potential'
 
+import { ForecastSlider } from './forecast-slider'
 import { MemberTable } from './member-table'
 import { MuPicker } from './mu-picker'
 import { PotentialChart } from './potential-chart'
@@ -34,6 +42,7 @@ interface Props {
 
 interface TabProps extends Props {
   columns: OptionalColumn[]
+  stockpileRange: Range | undefined
 }
 
 export type Forecast = ReturnType<typeof usePotential>['forecasts'][number]
@@ -77,12 +86,14 @@ export function DamagePotential(props: TabProps) {
 
 function DamagePotentialInner(props: TabProps) {
   const { unit, comparison, columns, rules, start } = props
-  const { forecasts, setCounted, compareWith } = usePotential(props)
+  const { forecasts, setCounted, compareWith, scenario } = usePotential(props)
+  const [pin, setPin] = useQueryState('pin', parseAsInteger)
+  const pinned = pin != null && pin >= 0 && pin <= LAST_STEP ? pin : null
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
       <ScenarioControls rules={rules} />
-      <Panel className="@container space-y-4">
+      <Panel id="forecast" className="@container scroll-mt-16 space-y-4">
         <SectionHeading
           title="Damage potential"
           aside={comparison
@@ -93,23 +104,31 @@ function DamagePotentialInner(props: TabProps) {
               )
             : <MuPicker currentId={unit.id} onPick={compareWith} />}
         />
-        <PotentialChart key={comparison?.id} forecasts={forecasts} start={start} />
+        <PotentialChart forecasts={forecasts} start={start} pinned={pinned} onPin={setPin} />
         <HowItWorks inactiveDays={unit.inactiveDays} />
       </Panel>
-      {forecasts.map(forecast => (
-        <section key={forecast.unit.id} className="space-y-2">
-          {comparison && (
-            <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <SectionHeading title={`${forecast.unit.name} members`} />
-              <span className="text-muted-foreground text-xs">
-                {`${forecast.countedMembers} of ${forecast.unit.memberCount} counted · Updated `}
-                <RelativeTime iso={forecast.unit.lastRefreshedAt} />
-              </span>
-            </div>
-          )}
-          <MemberTable forecast={forecast} start={start} columns={columns} onCount={setCounted} />
-        </section>
-      ))}
+      <ForecastSlider forecasts={forecasts} pinned={pinned} onPin={setPin} />
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <SectionHeading title={comparison ? 'Both units' : unit.name} />
+          <span className="text-muted-foreground flex items-center gap-2 text-xs">
+            <span className="bg-orange h-1.5 w-4 rounded-full" />
+            Now
+            <span className="bg-green ml-2 h-1.5 w-4 rounded-full" />
+            Additional potential
+          </span>
+        </div>
+        <MemberTable
+          forecasts={forecasts}
+          start={start}
+          pinned={pinned}
+          pill={rules.pill}
+          plan={scenario.pill}
+          columns={columns}
+          stockpileRange={props.stockpileRange}
+          onCount={setCounted}
+        />
+      </section>
     </div>
   )
 }
@@ -131,7 +150,7 @@ function HowItWorks({ inactiveDays }: { inactiveDays: number }) {
           <dt className="text-muted-foreground">Refills</dt>
           <dd>{`Regen as it comes in, a food per hunger point, MU help every ${HELP_EVERY_HOURS}h`}</dd>
           <dt className="text-muted-foreground">Per hit</dt>
-          <dd>Average damage from skills, gear, ammo and your bonus, with misses and crits; pills raise or lower it</dd>
+          <dd>Average damage with gear, skills, ammo, bonus and pills, including misses and critical hits</dd>
           <dt className="text-muted-foreground">Health cost</dt>
           <dd>Lower with armor and dodge</dd>
         </dl>

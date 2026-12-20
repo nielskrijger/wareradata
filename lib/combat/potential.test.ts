@@ -8,11 +8,14 @@ import { HOUR_MS } from '@/lib/format'
 
 import {
   deriveFightRules,
+  leadChanges,
   memberPotential,
   muPotential,
+  pillEffect,
   predictionDefaults,
   startingBars,
   totalAfter,
+  updateExclusions,
 } from './potential'
 
 const START = Date.UTC(2026, 11, 2, 20)
@@ -102,6 +105,35 @@ describe('predictionDefaults', () => {
     const nonsense = { MU_PREDICTION_BONUS: 'lots', MU_PREDICTION_PILL: 'all' }
 
     expect(predictionDefaults(nonsense)).toEqual({ bonus: 50, pill: 'max' })
+  })
+})
+
+describe('forecast pill countdown', () => {
+  function effect(hours: number, plan: Scenario['pill'] = 'max', fighter = REALXATION) {
+    return pillEffect(fighter, plan, RULES.pill, START, START + hours * HOUR_MS)
+  }
+
+  it('counts down at the selected instant and changes phase exactly at expiry', () => {
+    expect(effect(0)).toEqual({ status: 'buff', remaining: 8 * HOUR_MS, factor: 1.6 })
+    expect(effect(0.25).remaining).toBe(7.75 * HOUR_MS)
+    expect(effect(7.75).remaining).toBe(0.25 * HOUR_MS)
+    expect(effect(8)).toEqual({ status: 'debuff', remaining: 15.5 * HOUR_MS, factor: 0.4 })
+    expect(effect(8.25).remaining).toBe(15.25 * HOUR_MS)
+    expect(effect(23.5)).toEqual(effect(0))
+    expect(effect(24).remaining).toBe(7.5 * HOUR_MS)
+  })
+
+  it('applies the selected pill plan to fresh and existing effects', () => {
+    const ready = { ...REALXATION, buffEndsAt: null }
+    const debuffed = { ...ready, debuffEndsAt: START + 2 * HOUR_MS }
+    expect(effect(0, 'max', ready)).toEqual(effect(0))
+    expect(effect(0, 'as-is', ready).status).toBe('neither')
+    expect(effect(1, 'max', debuffed)).toEqual({ status: 'debuff', remaining: HOUR_MS, factor: 0.4 })
+    expect(effect(2, 'max', debuffed)).toEqual(effect(0))
+    expect(effect(2, 'as-is', debuffed).status).toBe('neither')
+    expect(effect(8, 'as-is').status).toBe('debuff')
+    expect(effect(23.5, 'as-is')).toEqual({ status: 'neither', remaining: 0, factor: 1 })
+    expect(effect(1, 'none')).toEqual({ status: null, remaining: 0, factor: 1 })
   })
 })
 
@@ -220,6 +252,25 @@ describe('memberPotential for any fighter', () => {
   )
 })
 
+describe('leadChanges', () => {
+  it('intersects the damage curves between samples in both directions', () => {
+    expect(leadChanges([10, 20, 50], [5, 25, 45])).toEqual([
+      { hours: 0.125, damage: 15, leader: 1 },
+      { hours: 0.375, damage: 35, leader: 0 },
+    ])
+  })
+
+  it('uses the last tied sample when the lead changes after a tie', () => {
+    expect(leadChanges([3, 5, 5, 7], [2, 5, 5, 8])).toEqual([{ hours: 0.5, damage: 5, leader: 1 }])
+  })
+
+  it('ignores ties without a change of leader and empty forecasts', () => {
+    expect(leadChanges([0, 3, 5, 7], [0, 2, 5, 6])).toEqual([])
+    expect(leadChanges([0, 0], [0, 0])).toEqual([])
+    expect(leadChanges([], [])).toEqual([])
+  })
+})
+
 describe('muPotential', () => {
   const members = ['a', 'b', 'c'].map((id, index) => ({
     user: { id },
@@ -245,6 +296,21 @@ describe('muPotential', () => {
     expect(rows.map(row => row.counted)).toEqual([false, false, true])
     expect(countedMembers).toBe(1)
     expect(total).toEqual(run(members[2].fighter))
+  })
+
+  it('keeps exclusions independent when toggling entire units', () => {
+    const first = members.slice(0, 2)
+    const second = members.slice(2)
+    const out = updateExclusions(['a', 'c'], ['a', 'b'], false)
+
+    expect(out.toSorted()).toEqual(['a', 'b', 'c'])
+    expect(ofMu(first, out).countedMembers).toBe(0)
+
+    const restored = updateExclusions(out, ['a', 'b'], true)
+
+    expect(ofMu(first, restored).total).toEqual(ofMu(first).total)
+    expect(ofMu(second, restored).countedMembers).toBe(0)
+    expect(updateExclusions(restored, ['c'], true)).toEqual([])
   })
 
   it('keeps the curve\'s length when nobody counts, and is empty without members', () => {

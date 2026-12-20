@@ -9,6 +9,7 @@ import { EmptyDash } from '@/components/empty-dash'
 import { Countdown } from '@/components/relative-time'
 import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatDuration, MINUTE_MS } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -68,16 +69,19 @@ function useExpired(iso: string | null | undefined): boolean {
  * Buff (green) or Debuff (red) with a countdown, or a grey Ready when neither
  * is active.
  */
-export function BuffBadge({ status, endsAt, withTooltip = true }: Props) {
-  const expired = useExpired(endsAt)
+export function BuffBadge(props: Props) {
+  const expired = useExpired(props.endsAt)
+  const status = expired && props.status ? 'neither' : props.status
 
+  return <BuffIndicator {...props} status={status} />
+}
+
+export function BuffIndicator({ status, endsAt, withTooltip = true, remaining }: Props & { remaining?: number }) {
   if (status == null) {
     return <EmptyDash />
   }
 
-  // "neither" is the baseline; an expired buff/debuff collapses to the same
-  // "Ready" pill once its countdown has elapsed, dropping the (now past) tooltip.
-  if (status === 'neither' || expired) {
+  if (status === 'neither') {
     return (
       <Badge className="bg-neutral-500/15 text-neutral-800 dark:text-neutral-300">
         Ready
@@ -93,7 +97,9 @@ export function BuffBadge({ status, endsAt, withTooltip = true }: Props) {
   const badge = (
     <Badge className={cn(cls, 'gap-0.5')}>
       <Icon className="size-3" />
-      {endsAt ? <Countdown iso={endsAt} className="tabular-nums" /> : (isBuff ? 'Buff' : 'Debuff')}
+      {remaining != null
+        ? remaining < MINUTE_MS ? '<1m' : formatDuration(remaining)
+        : endsAt ? <Countdown iso={endsAt} className="tabular-nums" /> : (isBuff ? 'Buff' : 'Debuff')}
     </Badge>
   )
 
@@ -110,7 +116,7 @@ export function BuffBadge({ status, endsAt, withTooltip = true }: Props) {
         </div>
         {endsAt && (
           <div className="text-neutral-50/70" suppressHydrationWarning>
-            {`Ends ${formatEndsAt(endsAt)}`}
+            {`${remaining == null ? 'Ends' : 'Projected end'} ${formatEndsAt(endsAt)}`}
           </div>
         )}
       </TooltipContent>

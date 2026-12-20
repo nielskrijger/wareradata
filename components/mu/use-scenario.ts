@@ -1,7 +1,6 @@
 import type { FightRules, Scenario } from '@/lib/combat/potential'
 
 import {
-  parseAsArrayOf,
   parseAsBoolean,
   parseAsInteger,
   parseAsString,
@@ -29,9 +28,6 @@ export function useScenario(rules: FightRules) {
     ammo: parseAsString.withDefault('equipped'),
     pill: parseAsStringLiteral(PILL_PLANS).withDefault(rules.defaults.pill),
     full: parseAsBoolean.withDefault(false),
-
-    // Members left out by hand, say because they're away.
-    out: parseAsArrayOf(parseAsString).withDefault([]),
   })
 
   const scenario = {

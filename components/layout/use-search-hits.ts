@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
  * null until a result arrives; `onHits` runs each time one does.
  */
 export function useSearchHits(query: string, onHits?: () => void) {
-  const [hits, setHits] = useState<SearchHit[] | null>(null)
+  const [result, setResult] = useState<{ query: string, hits: SearchHit[] } | null>(null)
   const trimmed = query.trim()
   const searchable = trimmed.length >= 2
   const hitsArrived = useEffectEvent(() => onHits?.())
@@ -21,7 +21,7 @@ export function useSearchHits(query: string, onHits?: () => void) {
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
-        setHits(await res.json())
+        setResult({ query: trimmed, hits: await res.json() })
         hitsArrived()
       } catch {
       }
@@ -33,5 +33,6 @@ export function useSearchHits(query: string, onHits?: () => void) {
     }
   }, [searchable, trimmed])
 
-  return { hits, searchable }
+  // Don't let a click pick a stale match while the new query is pending.
+  return { hits: result?.query === trimmed ? result.hits : null, searchable }
 }

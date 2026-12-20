@@ -1,57 +1,58 @@
 'use client'
 
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import { Avatar } from '@/components/avatar'
 import { Flag } from '@/components/flag'
 import { useSearchHits } from '@/components/layout/use-search-hits'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SearchInput } from '@/components/ui/search-input'
 
 interface Props {
-  /**
-   * MUs already in the comparison, left out of the results.
-   */
-  picked: string[]
+  currentId: string
   onPick: (id: string) => void
 }
 
-/**
- * Finds an MU by name, through the same search as the nav.
- */
-export function MuPicker({ picked, onPick }: Props) {
+export function MuPicker({ currentId, onPick }: Props) {
   const [query, setQuery] = useState('')
   const { hits, searchable } = useSearchHits(query)
-  const mus = searchable ? (hits ?? []).filter(hit => hit.kind === 'mu' && !picked.includes(hit.id)) : []
+  const mus = hits?.filter(hit => hit.kind === 'mu' && hit.id !== currentId)
 
   return (
-    <div className="space-y-1">
-      <SearchInput
-        placeholder="Find an MU to compare…"
-        autoComplete="off"
-        spellCheck={false}
-        value={query}
-        onChange={event => setQuery(event.target.value)}
-        onClear={() => setQuery('')}
-        className="max-w-sm"
-      />
-      {mus.map(mu => (
-        <button
-          key={mu.id}
-          type="button"
-          onClick={() => {
-            onPick(mu.id)
-            setQuery('')
-          }}
-          className="hover:bg-accent flex min-h-11 w-full max-w-sm items-center gap-3 rounded-lg px-2 py-1.5 text-left"
-        >
-          <Avatar src={mu.avatarUrl} name={mu.name} size={28} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{mu.name}</span>
-            <span className="text-muted-foreground block truncate text-xs">{mu.detail}</span>
-          </span>
-          <Flag code={mu.countryCode} />
-        </button>
-      ))}
-    </div>
+    <Popover onOpenChange={open => !open && setQuery('')}>
+      <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+        <Plus /> Compare MU
+      </PopoverTrigger>
+      <PopoverContent align="end" className="max-w-[calc(100vw-2rem)] space-y-1">
+        <SearchInput
+          aria-label="Find an MU to compare"
+          placeholder="Find an MU to compare…"
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          onClear={() => setQuery('')}
+        />
+        {!searchable && <p className="text-muted-foreground p-1 text-xs">Type at least two letters.</p>}
+        {mus?.length === 0 && <p className="text-muted-foreground p-1 text-xs">No other MUs found.</p>}
+        {mus?.map(mu => (
+          <button
+            key={mu.id}
+            type="button"
+            onClick={() => onPick(mu.id)}
+            className="hover:bg-accent flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left"
+          >
+            <Avatar src={mu.avatarUrl} name={mu.name} size={28} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{mu.name}</span>
+              <span className="text-muted-foreground block truncate text-xs">{mu.detail}</span>
+            </span>
+            <Flag code={mu.countryCode} />
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
   )
 }

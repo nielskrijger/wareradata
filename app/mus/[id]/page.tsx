@@ -22,29 +22,28 @@ import { RefreshButton } from '@/components/detail/refresh-button'
 import { DamagePotential, DamagePotentialSection } from '@/components/mu/damage-potential'
 import { MUSidebar } from '@/components/mu/mu-sidebar'
 import { getSnapshot } from '@/lib/cache/memory'
-import { loadPotentialMembers } from '@/lib/combat/mu-members'
+import { buildPotentialUnit } from '@/lib/combat/mu-members'
 import { detailHref, idFromParam } from '@/lib/detail-href'
 import { pageMetadata } from '@/lib/metadata'
+import { optionalColumns } from '@/lib/mu-compare-config'
+import { computeRanges } from '@/lib/query'
 import { groupMembers } from '@/lib/rows'
 
 import { requestMuRefresh } from './actions'
 
 interface PageProps {
   params: Promise<{ id: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 /**
- * Loads the MU and everything its page renders. Wrapped in React `cache` so
- * `generateMetadata` and the page share one load per request.
+ * Keep metadata and both forecasts on the same snapshot.
  */
 const getMU = cache(async (id: string) => {
-  const { mus, users } = await getSnapshot()
-  const mu = mus.find(candidate => candidate.id === id)
-  if (!mu) {
-    return null
-  }
+  const snapshot = await getSnapshot()
+  const mu = snapshot.mus.find(candidate => candidate.id === id)
 
-  return { mu, mus, members: groupMembers(users, user => user.muId === id) }
+  return mu ? { mu, snapshot } : null
 })
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -65,7 +64,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   })
 }
 
-export default async function MUDetailPage({ params }: PageProps) {
+export default async function MUDetailPage({ params, searchParams }: PageProps) {
   await connection()
   const id = idFromParam((await params).id)
   const result = await getMU(id)
@@ -73,8 +72,16 @@ export default async function MUDetailPage({ params }: PageProps) {
     notFound()
   }
 
-  const { mu, mus, members } = result
-  const potential = { ...await loadPotentialMembers(members.rows), start: Date.now() }
+  const { mu, snapshot } = result
+  const { mus, users, fightRules } = snapshot
+  const members = groupMembers(users, user => user.muId === id)
+  const potential = { unit: buildPotentialUnit(mu, members.rows, snapshot), rules: fightRules, start: Date.now() }
+  const { compare } = await searchParams
+  const other = compare && compare !== id ? mus.find(candidate => candidate.id === compare) : undefined
+  const comparison = other && buildPotentialUnit(other, users.filter(user => user.muId === other.id), snapshot)
+
+  const roster = potential.unit.members.concat(comparison?.members ?? [])
+  const { stockpile } = computeRanges(roster.map(({ user }) => ({ stockpile: user.stockpileWealth })))
 
   return (
     <DetailLayout
@@ -101,7 +108,14 @@ export default async function MUDetailPage({ params }: PageProps) {
           id: 'potential',
           label: 'Potential',
           icon: <TrendingUp />,
-          content: <DamagePotential {...potential} />,
+          content: (
+            <DamagePotential
+              {...potential}
+              comparison={comparison}
+              columns={optionalColumns()}
+              stockpileRange={stockpile}
+            />
+          ),
         }}
       />
     </DetailLayout>

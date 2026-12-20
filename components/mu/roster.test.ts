@@ -6,7 +6,7 @@ import { COLOR } from '@/components/colors'
 import { LAST_STEP } from '@/lib/combat/potential'
 import { HOUR_MS } from '@/lib/format'
 
-import { compareMembers, forecastLabel, rosterAtStep } from './roster'
+import { compareMembers, forecastTime, rosterAtStep } from './roster'
 
 const pill = { attack: 0.6, buffHours: 8, debuffHours: 15.5 }
 const running = Array.from({ length: LAST_STEP + 1 }, (_, step) => 100 + 10 * step)
@@ -14,6 +14,7 @@ const row: Forecast['rows'][number] = {
   user: {
     id: 'a',
     username: 'Alice',
+    avatarUrl: null,
     lastConnectionAt: null,
     combatMode: 'war',
     gearScore: 80,
@@ -23,6 +24,7 @@ const row: Forecast['rows'][number] = {
     warShare: 0.8,
   },
   fighter: {
+    base: { attack: 100, rankMultiplier: 1, precision: 100, critChance: 0, critDamage: 100, armor: 0, dodge: 0 },
     health: 70,
     healthMax: 140,
     healthRegen: 14,
@@ -43,6 +45,7 @@ const row: Forecast['rows'][number] = {
   skillResetReadyAt: null,
   active: true,
   counted: true,
+  gear: null,
   bars: { health: 70, hunger: 3 },
   running,
 }
@@ -57,6 +60,20 @@ const forecast: Forecast = {
 }
 
 describe('potential roster', () => {
+  it('uses the selected equipment for scores, sorting and the MU average', () => {
+    const rows = [
+      { ...row, gear: { score: 54, tier: 4 } },
+      { ...other, gear: { score: 58, tier: 4 }, counted: true },
+    ]
+
+    const group = rosterAtStep({ ...forecast, rows, countedMembers: 2 }, 24, 0, 'as-is', pill)
+    const [a, b] = group.members
+    expect(group.gear).toBe(56)
+    expect(a.presetTier).toBe(4)
+    expect(compareMembers(a, b, { key: 'gear', descending: true })).toBeGreaterThan(0)
+    expect(rosterAtStep(forecast, 24, 0, 'as-is', pill).gear).toBe(80)
+  })
+
   it('keeps starting bars fixed while damage and the pill countdown follow the pin', () => {
     for (const [step, damage] of running.entries()) {
       const group = rosterAtStep(forecast, step, 0, 'as-is', pill)
@@ -86,7 +103,12 @@ describe('potential roster', () => {
     }
   })
 
-  it('labels the slider and table in the same 15-minute increments as the chart', () => {
-    expect([0, 0.25, 6, 11.75, 24].map(forecastLabel)).toEqual(['Now', '+15m', '+6h', '+11h45m', '+24h'])
+  it('defaults the slider and roster to Now when the pin is missing or cleared', () => {
+    expect(forecastTime(null)).toEqual({ step: 0, label: 'Now' })
+  })
+
+  it('preserves explicit pins in 15-minute increments', () => {
+    expect([0, 1, 24, 47, LAST_STEP].map(step => forecastTime(step).label))
+      .toEqual(['Now', '+15m', '+6h', '+11h45m', '+24h'])
   })
 })

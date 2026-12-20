@@ -1,9 +1,8 @@
-import type { FightRules, Scenario } from '@/lib/combat/potential'
+import type { FightRules } from '@/lib/combat/potential'
 
 import {
   parseAsBoolean,
   parseAsInteger,
-  parseAsString,
   parseAsStringLiteral,
   useQueryStates,
 } from 'nuqs'
@@ -11,30 +10,17 @@ import {
 import { PILL_PLANS } from '@/lib/combat/potential'
 
 /**
- * The food that heals most, what serious fighters eat.
- */
-function bestFood(rules: FightRules): string {
-  return Object.keys(rules.foods).toSorted((left, right) => rules.foods[right] - rules.foods[left])[0] ?? ''
-}
-
-/**
- * The scenario lives in the URL so a link shares it; unknown food or ammo
- * codes fall back to the defaults.
+ * A shared link restores the same forecast.
  */
 export function useScenario(rules: FightRules) {
-  const [query, setScenario] = useQueryStates({
+  const foods = Object.keys(rules.foods).sort((a, b) => rules.foods[b] - rules.foods[a])
+
+  return useQueryStates({
     bonus: parseAsInteger.withDefault(rules.defaults.bonus),
-    food: parseAsString.withDefault(''),
-    ammo: parseAsString.withDefault('equipped'),
+    food: parseAsStringLiteral(foods).withDefault(foods[0] ?? ''),
+    equipment: parseAsStringLiteral(['equipped', ...Object.keys(rules.equipment)]).withDefault('equipped'),
+    ammo: parseAsStringLiteral(['equipped', ...Object.keys(rules.ammo)]).withDefault('equipped'),
     pill: parseAsStringLiteral(PILL_PLANS).withDefault(rules.defaults.pill),
     full: parseAsBoolean.withDefault(false),
   })
-
-  const scenario = {
-    ...query,
-    food: query.food in rules.foods ? query.food : bestFood(rules),
-    ammo: query.ammo in rules.ammo ? query.ammo : 'equipped',
-  } satisfies Scenario
-
-  return [scenario, setScenario] as const
 }

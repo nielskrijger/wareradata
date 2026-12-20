@@ -7,7 +7,7 @@ import { FORECAST_HOURS, LAST_STEP, STEP_HOURS } from '@/lib/combat/potential'
 import { formatCompactFixed } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { forecastLabel } from './roster'
+import { forecastLabel, forecastTime } from './roster'
 
 interface Props {
   forecasts: Forecast[]
@@ -18,8 +18,7 @@ interface Props {
 const marks = [0, 6, 12, 18, FORECAST_HOURS]
 
 export function ForecastSlider({ forecasts, pinned, onPin }: Props) {
-  const step = pinned ?? LAST_STEP
-  const label = forecastLabel(step * STEP_HOURS)
+  const { step, label } = forecastTime(pinned)
 
   return (
     <div id="rosters" className="bg-background scroll-mt-14 sticky top-[56px] z-30 py-1 max-sm:-mx-6 max-sm:px-6">

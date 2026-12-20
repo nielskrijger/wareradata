@@ -2,56 +2,45 @@
 
 import type { MouseEvent, ReactNode } from 'react'
 
+import { StemDot } from '@/components/detail/stem'
 import { cn } from '@/lib/utils'
-
-/**
- * A white tick marking whoever the pointer is on.
- */
-const MARKER = 'w-0.5 rounded-full bg-white'
 
 /**
  * How far from a tick, in pixels, the pointer still picks it.
  */
 const PICK_RADIUS = 8
 
-interface Props<Id> {
+interface Props {
   /**
-   * How many sit at each spot (0–100) of the track.
+   * Everyone on the track, by their spot on it (0–100).
    */
-  ticks: Map<number, number>
+  spots: [at: number, id: string][]
 
   /**
    * Opacity of one tick; ticks sharing a spot add up, so crowded stretches read brighter.
    */
   alpha: number
   color: string
+  hovered: string | null
+  hover: (id: string | null) => void
+  pinned: string | null
+  pin: (id: string | null) => void
 
   /**
-   * Fades the ticks while someone is highlighted.
+   * What the label above a highlighted tick says about them.
    */
-  faded: boolean
-
-  /**
-   * Who the pointer can pick, by their spot on the track.
-   */
-  spots: [at: number, id: Id][]
-  hovered: Id | null
-  hover: (id: Id | null) => void
-  pick?: (id: Id | null) => void
-
-  /**
-   * The marker, dot and label of whoever is highlighted.
-   */
-  children?: ReactNode
+  label: (id: string) => ReactNode
 }
 
 /**
- * Ticks on a rank map track that the pointer picks the nearest of.
+ * Ticks on a rank map track. Pointing at one marks the nearest with a white
+ * tick and labels it; clicking pins them as a white dot. While anyone is
+ * highlighted, the other ticks fade.
  */
-export function TickTrack<Id>({ ticks, alpha, color, faded, spots, hovered, hover, pick, children }: Props<Id>) {
+export function TickTrack({ spots, alpha, color, hovered, hover, pinned, pin, label }: Props) {
   // One path per count, so thousands of ticks stay a handful of elements.
   const paths = new Map<number, number[]>()
-  for (const [at, count] of ticks) {
+  for (const [at, count] of tickCounts(spots)) {
     const path = paths.get(count)
     if (path) {
       path.push(at)
@@ -60,10 +49,16 @@ export function TickTrack<Id>({ ticks, alpha, color, faded, spots, hovered, hove
     }
   }
 
+  const at = (id: string | null) => spots.find(([, s]) => s === id)?.[0]
+  const pinnedAt = at(pinned)
+  const hoveredAt = hovered === pinned ? undefined : at(hovered)
+  const labelled = hoveredAt == null ? pinned : hovered
+  const labelledAt = at(labelled)
+
   function nearest(e: MouseEvent<HTMLDivElement>) {
     const box = e.currentTarget.getBoundingClientRect()
     const pointer = ((e.clientX - box.left) / box.width) * 100
-    let found: Id | null = null
+    let found: string | null = null
     let distance = (PICK_RADIUS / box.width) * 100
     for (const [at, id] of spots) {
       const d = Math.abs(at - pointer)
@@ -79,7 +74,10 @@ export function TickTrack<Id>({ ticks, alpha, color, faded, spots, hovered, hove
   return (
     <div className="group absolute inset-0">
       <svg
-        className={cn('absolute inset-0 size-full transition-opacity duration-150', faded && 'opacity-60')}
+        className={cn(
+          'absolute inset-0 size-full transition-opacity duration-150',
+          (hovered != null || pinned != null) && 'opacity-60',
+        )}
         viewBox="0 0 100 16"
         preserveAspectRatio="none"
         aria-hidden
@@ -94,9 +92,25 @@ export function TickTrack<Id>({ ticks, alpha, color, faded, spots, hovered, hove
           />
         ))}
       </svg>
-      {children}
+      {pinnedAt != null && <StemDot at={pinnedAt} color="white" className="z-10" />}
+      {hoveredAt != null && (
+        <div
+          className="absolute top-0 z-10 h-4 w-0.5 -translate-x-1/2 rounded-full bg-white"
+          style={{ left: `${hoveredAt}%` }}
+        />
+      )}
+      {labelled != null && labelledAt != null && (
+        // Only on the track under the pointer.
+        <div
+          className={`bg-card pointer-events-none absolute bottom-full z-30 mb-1 hidden -translate-x-1/2 rounded
+            border px-1.5 py-0.5 text-[10px] whitespace-nowrap shadow group-hover:block`}
+          style={{ left: `${labelledAt}%` }}
+        >
+          {label(labelled)}
+        </div>
+      )}
       <div
-        className={cn('absolute inset-0 z-20', pick ? 'cursor-pointer' : 'cursor-default')}
+        className="absolute inset-0 z-20 cursor-pointer"
         data-keeps-pin
         onPointerMove={(e) => {
           const id = nearest(e)
@@ -105,27 +119,42 @@ export function TickTrack<Id>({ ticks, alpha, color, faded, spots, hovered, hove
           }
         }}
         onPointerLeave={() => hover(null)}
-        onClick={pick && (e => pick(nearest(e)))}
+        onClick={e => pin(nearest(e))}
       />
     </div>
   )
 }
 
-export function TickMarker({ at }: { at: number }) {
-  return <div className={`absolute top-0 z-10 h-4 -translate-x-1/2 ${MARKER}`} style={{ left: `${at}%` }} />
+/**
+ * How many sit in each quarter percent of the track, so a big set stays a
+ * few hundred ticks.
+ */
+function tickCounts(spots: [at: number, id: string][]) {
+  const counts = new Map<number, number>()
+  for (const [at] of spots) {
+    const key = Math.round(at * 4) / 4
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+
+  return counts
 }
 
 /**
- * A label above a tick, only on the track under the pointer.
+ * The pinned one, for the rank map legend, with a button to unpin.
  */
-export function TickLabel({ at, children }: { at: number, children: ReactNode }) {
+export function PinnedName({ unpin, children }: { unpin: () => void, children: ReactNode }) {
   return (
-    <div
-      className={`bg-card pointer-events-none absolute bottom-full z-30 mb-1 hidden -translate-x-1/2 rounded border
-        px-1.5 py-0.5 text-[10px] whitespace-nowrap shadow group-hover:block`}
-      style={{ left: `${at}%` }}
-    >
+    <span className="text-foreground ml-2 inline-flex items-center gap-1.5" data-keeps-pin>
+      <span className="ring-card size-2.5 rounded-full bg-white ring-2" />
       {children}
-    </div>
+      <button
+        type="button"
+        aria-label="Unpin"
+        className="text-muted-foreground hover:text-foreground -my-1 px-1"
+        onClick={unpin}
+      >
+        ×
+      </button>
+    </span>
   )
 }

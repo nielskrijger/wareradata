@@ -59,18 +59,14 @@ export function countryPeers<T extends Homed>(self: T, all: T[], groups: (row: T
 export const rowKey = (g: RankMapGroup, r: RankMapRow) => `${g.title}/${r.label}`
 
 /**
- * Every row's peer ticks, keyed by {@link rowKey}, leaving out the unranked
- * and those at zero; with the names of only the peers a tick names. Ranks
- * count within the set alone, as it can be a slice of the whole (one country's
- * parties), so they match the ticks.
+ * Every row's peers, keyed by {@link rowKey}, leaving out the unranked and
+ * those at zero. Ranks count within the set alone, as it can be a slice of
+ * the whole (one country's parties), so they match the ticks.
  */
 export function peerRows({ selfId, all }: Peers, groups: RankMapGroup[]) {
-  const values = new Map<string, Omit<PeerValue, 'rank'>[]>()
-  all.forEach((p, peer) => {
-    if (p.id === selfId) {
-      return
-    }
-
+  const others = all.filter(p => p.id !== selfId)
+  const values = new Map<string, { peer: number, value: number }[]>()
+  others.forEach((p, peer) => {
     for (const g of p.groups) {
       for (const r of g.rows) {
         if (r.rank != null && r.value != null && r.value !== 0) {
@@ -82,38 +78,27 @@ export function peerRows({ selfId, all }: Peers, groups: RankMapGroup[]) {
     }
   })
 
-  const names: Peer[] = []
-  const named = new Map<number, number>()
-  const name = (peer: number) => {
-    if (!named.has(peer)) {
-      named.set(peer, names.push({ name: all[peer].name, code: all[peer].code }) - 1)
-    }
-
-    return named.get(peer)!
-  }
-
   const rows = new Map<string, PeerRow>()
   for (const g of groups) {
     for (const r of g.rows) {
       const key = rowKey(g, r)
       const own = r.rank != null && r.value != null && r.value !== 0 ? r.value : null
-      const others = values.get(key) ?? []
+      const ranked = values.get(key) ?? []
       // Ties share a rank: one past how many are ahead.
-      const scores = [...others.map(p => p.value), ...(own == null ? [] : [own])]
+      const scores = [...ranked.map(p => p.value), ...(own == null ? [] : [own])]
       const rankOf = (value: number) => 1 + scores.filter(v => v > value).length
-      const best = Math.max(0, ...others.map(p => p.value))
+      const best = Math.max(0, ...ranked.map(p => p.value))
       const max = Math.max(best, own ?? 0)
-      const ranked = others.map(p => ({ ...p, rank: rankOf(p.value) }))
-      const ticks = peerTicks(ranked, max).map(([at, peer, rank, count]): PeerTick => [at, name(peer), rank, count])
-      rows.set(key, { ticks, max, best, rank: own == null ? null : rankOf(own) })
+      const places = ranked.map(({ peer, value }): PeerPlace => [valuePosition(value, max), peer, rankOf(value)])
+      rows.set(key, { places, max, best, rank: own == null ? null : rankOf(own) })
     }
   }
 
-  return { names, rows, count: all.length - 1 }
+  return { names: others.map(({ id, name, code }): Peer => ({ id, name, code })), rows }
 }
 
 export interface PeerRow {
-  ticks: PeerTick[]
+  places: PeerPlace[]
 
   /**
    * The #1's value, the end of the track.
@@ -132,36 +117,7 @@ export interface PeerRow {
 }
 
 /**
- * The peers in one half percent of a value track, named by the best of
- * them (an index into the rank map's peer list).
+ * A peer's spot on a value track and rank there; `peer` indexes the rank
+ * map's peer list.
  */
-export type PeerTick = [at: number, peer: number, rank: number, count: number]
-
-export interface PeerValue {
-  peer: number
-  value: number
-  rank: number
-}
-
-/**
- * Peers per half percent of the value track, so peers too close to tell apart
- * share one tick, named by the best of them.
- */
-export function peerTicks(values: PeerValue[], max: number): PeerTick[] {
-  const ticks = new Map<number, PeerTick>()
-  for (const { peer, value, rank } of values) {
-    const at = Math.round(valuePosition(value, max) * 2) / 2
-    const tick = ticks.get(at)
-    if (!tick) {
-      ticks.set(at, [at, peer, rank, 1])
-    } else {
-      tick[3]++
-      if (rank < tick[2]) {
-        tick[1] = peer
-        tick[2] = rank
-      }
-    }
-  }
-
-  return [...ticks.values()]
-}
+export type PeerPlace = [at: number, peer: number, rank: number]

@@ -1,7 +1,5 @@
 import type { UserRow } from '@/lib/rows'
 
-import { rankPosition } from './scale'
-
 /**
  * A player stat that has a rank among all players (`damage` → `damageRank`).
  */
@@ -31,21 +29,4 @@ export function memberRanks(member: UserRow, stats: PlayerStat[]): MemberRanks {
   }
 
   return { id: member.id, username: member.username, ranks }
-}
-
-/**
- * Members per quarter percent of the track, so a big country stays a few
- * hundred ticks.
- */
-export function memberTicks(members: MemberRanks[], stat: PlayerStat, players: number): Map<number, number> {
-  const counts = new Map<number, number>()
-  for (const m of members) {
-    const rank = m.ranks[stat]
-    if (rank != null) {
-      const key = Math.round(rankPosition(rank, players) * 4) / 4
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-  }
-
-  return counts
 }

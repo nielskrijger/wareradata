@@ -12,6 +12,12 @@ export function forecastLabel(hours: number) {
   return Number.isInteger(hours) ? `+${hours}h` : `+${formatDuration(hours * HOUR_MS)}`
 }
 
+export function forecastTime(pinned: number | null) {
+  const step = pinned ?? 0
+
+  return { step, label: forecastLabel(step * STEP_HOURS) }
+}
+
 export function rosterAtStep(
   forecast: Forecast,
   step: number,

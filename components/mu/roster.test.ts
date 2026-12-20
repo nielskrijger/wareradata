@@ -6,7 +6,7 @@ import { COLOR } from '@/components/colors'
 import { LAST_STEP } from '@/lib/combat/potential'
 import { HOUR_MS } from '@/lib/format'
 
-import { compareMembers, forecastLabel, rosterAtStep } from './roster'
+import { compareMembers, forecastTime, rosterAtStep } from './roster'
 
 const pill = { attack: 0.6, buffHours: 8, debuffHours: 15.5 }
 const running = Array.from({ length: LAST_STEP + 1 }, (_, step) => 100 + 10 * step)
@@ -86,7 +86,12 @@ describe('potential roster', () => {
     }
   })
 
-  it('labels the slider and table in the same 15-minute increments as the chart', () => {
-    expect([0, 0.25, 6, 11.75, 24].map(forecastLabel)).toEqual(['Now', '+15m', '+6h', '+11h45m', '+24h'])
+  it('defaults the slider and roster to Now when the pin is missing or cleared', () => {
+    expect(forecastTime(null)).toEqual({ step: 0, label: 'Now' })
+  })
+
+  it('preserves explicit pins in 15-minute increments', () => {
+    expect([0, 1, 24, 47, LAST_STEP].map(step => forecastTime(step).label))
+      .toEqual(['Now', '+15m', '+6h', '+11h45m', '+24h'])
   })
 })

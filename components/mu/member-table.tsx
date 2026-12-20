@@ -23,12 +23,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { UserHoverCard } from '@/components/user-hover-card'
-import { LAST_STEP, STEP_HOURS } from '@/lib/combat/potential'
 import { detailHref } from '@/lib/detail-href'
 import { formatCompact, formatDaysDuration, formatNumber, formatPercent, formatRelativeTime } from '@/lib/format'
 import { cn, heatTextColor } from '@/lib/utils'
 
-import { compareMembers, forecastLabel, rosterAtStep } from './roster'
+import { compareMembers, forecastTime, rosterAtStep } from './roster'
 
 type Column = Sort['key']
 
@@ -60,8 +59,7 @@ export function MemberTable({ forecasts, start, pinned, pill, plan, columns, sto
   const [sort, setSort] = useState<Sort>({ key: 'damage', descending: true })
   const Arrow = sort.descending ? ArrowDown : ArrowUp
   const comparing = forecasts.length > 1
-  const step = pinned ?? LAST_STEP
-  const label = forecastLabel(step * STEP_HOURS)
+  const { step, label } = forecastTime(pinned)
   const groups = forecasts.map(forecast => rosterAtStep(forecast, step, start, plan, pill))
   const members = groups.flatMap(group => group.members).sort((a, b) => compareMembers(a, b, sort))
   const peak = Math.max(1, ...members.filter(m => m.counted).map(m => m.values.damage))

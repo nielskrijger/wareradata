@@ -2,24 +2,19 @@ import type { MouseEvent } from 'react'
 
 import { DefaultZIndexes, usePlotArea, ZIndexLayer } from 'recharts'
 
-import { FORECAST_HOURS, STEP_HOURS } from '@/lib/combat/potential'
-
-export interface Selection {
-  step: number
-  pinned: boolean
-}
+import { FORECAST_HOURS, LAST_STEP, STEP_HOURS } from '@/lib/combat/potential'
 
 interface Props {
-  selection: Selection | null
-  onSelect: (selection: Selection | null) => void
+  pinned: number | null
+  hovered: number | null
+  onHover: (step: number | null) => void
+  onPin: (step: number | null) => void
   valueText: string
 }
 
-const LAST_STEP = FORECAST_HOURS / STEP_HOURS
-
-export function ForecastCursor({ selection, onSelect, valueText }: Props) {
+export function ForecastCursor({ pinned, hovered, onHover, onPin, valueText }: Props) {
   const plot = usePlotArea()
-  const step = selection?.step ?? 0
+  const step = pinned ?? hovered ?? 0
   if (!plot) {
     return null
   }
@@ -45,27 +40,18 @@ export function ForecastCursor({ selection, onSelect, valueText }: Props) {
         aria-valuetext={valueText}
         tabIndex={0}
         onPointerMove={(event) => {
-          if (selection?.pinned || event.pointerType !== 'mouse') {
-            return
-          }
-
-          const next = nearest(event)
-          if (next !== selection?.step) {
-            onSelect({ step: next, pinned: false })
+          if (pinned == null && event.pointerType === 'mouse') {
+            onHover(nearest(event))
           }
         }}
-        onPointerLeave={() => {
-          if (!selection?.pinned) {
-            onSelect(null)
-          }
-        }}
+        onPointerLeave={() => onHover(null)}
         onClick={(event) => {
           const next = nearest(event)
-          onSelect(selection?.pinned && next === step ? null : { step: next, pinned: true })
+          onPin(next === pinned ? null : next)
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
-            onSelect(null)
+            onPin(null)
 
             return
           }
@@ -83,7 +69,7 @@ export function ForecastCursor({ selection, onSelect, valueText }: Props) {
 
           if (next !== undefined) {
             event.preventDefault()
-            onSelect({ step: Math.max(0, Math.min(next, LAST_STEP)), pinned: true })
+            onPin(Math.max(0, Math.min(next, LAST_STEP)))
           }
         }}
       />

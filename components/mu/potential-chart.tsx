@@ -1,5 +1,4 @@
 import type { Forecast } from './damage-potential'
-import type { Selection } from './forecast-cursor'
 
 import { useId, useState } from 'react'
 import {
@@ -15,22 +14,15 @@ import {
 
 import { ChartTooltip } from '@/components/chart/chart-tooltip'
 import { CHART_AXIS, CHART_GRID } from '@/components/chart/styles'
-import { FORECAST_HOURS, leadChanges, STEP_HOURS, totalAfter } from '@/lib/combat/potential'
-import { formatCompact, formatCompactFixed, formatDuration, HOUR_MS, MINUTE_MS } from '@/lib/format'
+import { FORECAST_HOURS, LAST_STEP, leadChanges, STEP_HOURS, totalAfter } from '@/lib/combat/potential'
+import { formatCompact, formatCompactFixed, HOUR_MS, MINUTE_MS } from '@/lib/format'
 
 import { ComparisonLegend } from './comparison-legend'
 import { ForecastCursor } from './forecast-cursor'
+import { forecastLabel } from './roster'
 
 function utcTime(ms: number): string {
   return new Date(Math.round(ms / MINUTE_MS) * MINUTE_MS).toISOString().slice(11, 16)
-}
-
-function elapsed(hours: number): string {
-  if (!hours) {
-    return 'Now'
-  }
-
-  return Number.isInteger(hours) ? `+${hours}h` : `+${formatDuration(hours * HOUR_MS)}`
 }
 
 const CURVE_MARKS = [0, 4, 8, 12, 24]
@@ -100,17 +92,23 @@ function ShadedGap({ forecasts, start, points }: Props & { points: Point[] }) {
   )
 }
 
-export function PotentialChart({ forecasts, start }: Props) {
-  const [selection, setSelection] = useState<Selection | null>(null)
+interface InteractiveProps extends Props {
+  pinned: number | null
+  onPin: (step: number | null) => void
+}
+
+export function PotentialChart({ forecasts, start, pinned, onPin }: InteractiveProps) {
+  const [hovered, setHovered] = useState<number | null>(null)
+  const selection = pinned ?? hovered
   const [first] = forecasts
   const comparing = forecasts.length > 1
-  const points = Array.from({ length: FORECAST_HOURS / STEP_HOURS + 1 }, (_, step) => ({
+  const points = Array.from({ length: LAST_STEP + 1 }, (_, step) => ({
     hours: step * STEP_HOURS,
     totals: forecasts.map(({ total }) => total[step] ?? 0),
   }))
 
   const max = Math.max(1, ...forecasts.map(({ total }) => total.at(-1) ?? 0))
-  const { hours, totals } = points[selection?.step ?? 0]
+  const { hours, totals } = points[selection ?? 0]
   const time = `${utcTime(start + hours * HOUR_MS)} UTC`
   const values = forecasts.map(({ unit }, index) => `${unit.name} ${formatCompactFixed(totals[index])}`)
 
@@ -120,15 +118,15 @@ export function PotentialChart({ forecasts, start }: Props) {
         <ComparisonLegend
           forecasts={forecasts}
           totals={totals}
-          elapsed={elapsed(hours)}
+          elapsed={forecastLabel(hours)}
           time={time}
-          onUnpin={selection?.pinned ? () => setSelection(null) : undefined}
+          onUnpin={pinned != null ? () => onPin(null) : undefined}
         />
       )}
       <ResponsiveContainer width="100%" height={comparing ? 240 : 220}>
         <AreaChart
           data={points}
-          accessibilityLayer={!comparing}
+          accessibilityLayer={false}
           margin={{ top: comparing ? 12 : 28, right: 24, bottom: 0, left: comparing ? 0 : 24 }}
         >
           {CURVE_MARKS.slice(1).map(hours => <ReferenceLine key={hours} x={hours} {...CHART_GRID} />)}
@@ -142,16 +140,19 @@ export function PotentialChart({ forecasts, start }: Props) {
           />
           <YAxis {...CHART_AXIS} hide={!comparing} domain={[0, max]} width={48} tickFormatter={formatCompact} />
           {comparing && <ShadedGap forecasts={forecasts} start={start} points={points} />}
-          {comparing && (
-            <ForecastCursor
-              selection={selection}
-              onSelect={setSelection}
-              valueText={`${elapsed(hours)}, ${time}, ${values.join(', ')}`}
-            />
-          )}
-          {!comparing && (
+          <ForecastCursor
+            pinned={pinned}
+            hovered={hovered}
+            onHover={setHovered}
+            onPin={(step) => {
+              setHovered(null)
+              onPin(step)
+            }}
+            valueText={`${forecastLabel(hours)}, ${time}, ${values.join(', ')}`}
+          />
+          {!comparing && pinned === null && (
             <RechartsTooltip
-              cursor={{ stroke: 'var(--muted-foreground)' }}
+              cursor={false}
               isAnimationActive={false}
               content={({ active, payload }) => {
                 const point = payload?.[0]?.payload as Point | undefined
@@ -164,7 +165,7 @@ export function PotentialChart({ forecasts, start }: Props) {
 
                 return (
                   <ChartTooltip>
-                    <div className="text-neutral-400">{`${local} · ${elapsed(point.hours)}`}</div>
+                    <div className="text-neutral-400">{`${local} · ${forecastLabel(point.hours)}`}</div>
                     <span className="text-sm font-medium">{formatCompactFixed(point.totals[0])}</span>
                   </ChartTooltip>
                 )
@@ -183,7 +184,7 @@ export function PotentialChart({ forecasts, start }: Props) {
               fill={color}
               fillOpacity={comparing ? 0 : 0.12}
               isAnimationActive={false}
-              activeDot={comparing ? false : { r: 4, strokeWidth: 0 }}
+              activeDot={false}
             />
           ))}
           {!comparing && CURVE_MARKS.map(hours => (
@@ -206,7 +207,7 @@ export function PotentialChart({ forecasts, start }: Props) {
               }}
             />
           ))}
-          {selection && (
+          {selection != null && (
             <>
               <ReferenceLine x={hours} stroke="var(--muted-foreground)" />
               {forecasts.map(({ unit, color }, index) => (

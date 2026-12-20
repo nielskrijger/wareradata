@@ -26,6 +26,7 @@ import { buildPotentialUnit } from '@/lib/combat/mu-members'
 import { detailHref, idFromParam } from '@/lib/detail-href'
 import { pageMetadata } from '@/lib/metadata'
 import { optionalColumns } from '@/lib/mu-compare-config'
+import { computeRanges } from '@/lib/query'
 import { groupMembers } from '@/lib/rows'
 
 import { requestMuRefresh } from './actions'
@@ -79,6 +80,9 @@ export default async function MUDetailPage({ params, searchParams }: PageProps) 
   const other = compare && compare !== id ? mus.find(candidate => candidate.id === compare) : undefined
   const comparison = other && buildPotentialUnit(other, users.filter(user => user.muId === other.id), snapshot)
 
+  const roster = potential.unit.members.concat(comparison?.members ?? [])
+  const { stockpile } = computeRanges(roster.map(({ user }) => ({ stockpile: user.stockpileWealth })))
+
   return (
     <DetailLayout
       sidebar={(
@@ -104,7 +108,14 @@ export default async function MUDetailPage({ params, searchParams }: PageProps) 
           id: 'potential',
           label: 'Potential',
           icon: <TrendingUp />,
-          content: <DamagePotential {...potential} comparison={comparison} columns={optionalColumns()} />,
+          content: (
+            <DamagePotential
+              {...potential}
+              comparison={comparison}
+              columns={optionalColumns()}
+              stockpileRange={stockpile}
+            />
+          ),
         }}
       />
     </DetailLayout>

@@ -3,13 +3,7 @@ import type { Equipment, GameConfig } from '@/lib/warera/api'
 import { rarityTier } from '@/lib/gear/rarity'
 
 /**
- * Gear score, 0-100: the rarity tier sets the band and the stat roll moves
- * the score within it, so the band always matches the tile's rarity ring.
- */
-
-/**
- * The config doesn't say which items are weapons, so they're listed here,
- * weakest first. Armor follows `{slot}{tier}` naming and needs no list.
+ * The combat weapon for each rarity. Armor follows `{slot}{tier}` naming.
  */
 const WEAPON_CODES = ['knife', 'gun', 'rifle', 'sniper', 'tank', 'jet'] as const
 
@@ -165,16 +159,14 @@ function slotScore(
     return 0
   }
 
-  if (slot === 'ammo') {
-    const tier = tierOfCode(piece as string, lookup)
-
-    return (tier - 1 + 0.5) / 6
+  // Ammo and simulated gear have a code but no roll, so score at mid-tier.
+  if (typeof piece === 'string') {
+    return (tierOfCode(piece, lookup) - 0.5) / 6
   }
 
-  const code = typeof piece === 'string' ? piece : piece.code
   const spec = specs[slot]
-  const tier = tierOfCode(code, lookup)
-  const stat = typeof piece === 'string' ? undefined : (piece.skills as Record<string, number> | undefined)?.[spec.stat]
+  const tier = tierOfCode(piece.code, lookup)
+  const stat = (piece.skills as Record<string, number> | undefined)?.[spec.stat]
   let frac = 0.5
   if (stat != null) {
     const [lo, hi] = spec.bounds[tier] ?? [0, 1]
@@ -193,7 +185,7 @@ function slotScore(
  * (both off the live config).
  */
 export function computeGearScore(
-  equipment: Equipment | undefined,
+  equipment: Equipment | Partial<Record<keyof Equipment, string>> | undefined,
   specs: Record<string, SlotSpec>,
   lookup: GearLookup,
 ): number {
@@ -207,6 +199,51 @@ export function computeGearScore(
   }
 
   return Math.round((sum / SCORE_SLOTS.length) * 100)
+}
+
+export interface EquipmentPreset {
+  tier: number
+  attack: number
+  critChance: number
+  critDamage: number
+  precision: number
+  armor: number
+  dodge: number
+  scoresByAmmoBonus: Record<number, number>
+}
+
+export function deriveEquipmentPresets(config: GameConfig, lookup: GearLookup) {
+  const presets: Record<string, EquipmentPreset> = {}
+  const specs = deriveSlotSpecs(config)
+  const midpoint = ([min, max]: [number, number]) => (min + max) / 2
+  for (const weapon of WEAPON_CODES) {
+    const rarity = config.items?.[weapon]?.rarity
+    const tier = lookup.tierByCode[weapon]
+    const criticalChance = itemStatRange(config.items, weapon, 'criticalChance')
+    if (!rarity || !tier || !criticalChance || Object.values(specs).some(spec => !spec.bounds[tier])) {
+      continue
+    }
+
+    const set = Object.fromEntries(Object.keys(specs).map(slot => [slot, slot === 'weapon' ? weapon : slot + tier]))
+    // The member's attack skill identifies equipped ammo by its bonus.
+    const scoresByAmmoBonus: Record<number, number> = { 0: computeGearScore(set, specs, lookup) }
+    for (const [ammo, bonus] of Object.entries(lookup.ammoBonusByCode)) {
+      scoresByAmmoBonus[bonus] = computeGearScore({ ...set, ammo }, specs, lookup)
+    }
+
+    presets[rarity] = {
+      tier,
+      attack: midpoint(specs.weapon.bounds[tier]),
+      critChance: midpoint(criticalChance),
+      critDamage: midpoint(specs.helmet.bounds[tier]),
+      precision: midpoint(specs.gloves.bounds[tier]),
+      armor: midpoint(specs.chest.bounds[tier]) + midpoint(specs.pants.bounds[tier]),
+      dodge: midpoint(specs.boots.bounds[tier]),
+      scoresByAmmoBonus,
+    }
+  }
+
+  return presets
 }
 
 /**

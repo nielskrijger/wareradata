@@ -14,11 +14,12 @@ export function buildPotentialUnit(mu: MURow, rows: UserRow[], { fighters, gameC
       return []
     }
 
-    const { id, username, lastConnectionAt, combatMode, gearScore, stockpileWealth } = member
+    const { id, username, avatarUrl, lastConnectionAt, combatMode, gearScore, stockpileWealth } = member
     const { warPoints, ecoPoints, warShare } = member
     const user = {
       id,
       username,
+      avatarUrl,
       lastConnectionAt,
       combatMode,
       gearScore,

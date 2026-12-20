@@ -28,7 +28,8 @@ export function rosterAtStep(
   const { unit, color, rows, total } = forecast
   const at = start + step * STEP_HOURS * HOUR_MS
   const damage = total[step] ?? 0
-  const members = rows.map(({ user, fighter, bars, running, active, counted, skillResetReadyAt }) => {
+  const members = rows.map((row) => {
+    const { user, fighter, bars, running, active, counted, skillResetReadyAt } = row
     const effect = pillEffect(fighter, plan, pill, start, at)
     const now = running[0]
     const projected = running[step]
@@ -39,6 +40,7 @@ export function rosterAtStep(
       user,
       active,
       counted,
+      presetTier: row.gear?.tier,
       now,
       gain: projected - now,
       share: counted && damage > 0 ? projected / damage : null,
@@ -49,7 +51,7 @@ export function rosterAtStep(
         damage: projected,
         health: percentOf(bars.health, fighter.healthMax),
         hunger: percentOf(bars.hunger, fighter.hungerMax),
-        gear: user.gearScore,
+        gear: row.gear?.score ?? user.gearScore,
         buff: effect.status === 'debuff' ? -effect.remaining : effect.remaining,
         skills: user.warShare,
         stockpile: user.stockpileWealth,

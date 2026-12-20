@@ -8,11 +8,13 @@ import { HOUR_MS } from '@/lib/format'
 
 import {
   deriveFightRules,
+  leadChanges,
   memberPotential,
   muPotential,
   predictionDefaults,
   startingBars,
   totalAfter,
+  updateExclusions,
 } from './potential'
 
 const START = Date.UTC(2026, 11, 2, 20)
@@ -220,6 +222,25 @@ describe('memberPotential for any fighter', () => {
   )
 })
 
+describe('leadChanges', () => {
+  it('intersects the damage curves between samples in both directions', () => {
+    expect(leadChanges([10, 20, 50], [5, 25, 45])).toEqual([
+      { hours: 0.125, damage: 15, leader: 1 },
+      { hours: 0.375, damage: 35, leader: 0 },
+    ])
+  })
+
+  it('uses the last tied sample when the lead changes after a tie', () => {
+    expect(leadChanges([3, 5, 5, 7], [2, 5, 5, 8])).toEqual([{ hours: 0.5, damage: 5, leader: 1 }])
+  })
+
+  it('ignores ties without a change of leader and empty forecasts', () => {
+    expect(leadChanges([0, 3, 5, 7], [0, 2, 5, 6])).toEqual([])
+    expect(leadChanges([0, 0], [0, 0])).toEqual([])
+    expect(leadChanges([], [])).toEqual([])
+  })
+})
+
 describe('muPotential', () => {
   const members = ['a', 'b', 'c'].map((id, index) => ({
     user: { id },
@@ -245,6 +266,21 @@ describe('muPotential', () => {
     expect(rows.map(row => row.counted)).toEqual([false, false, true])
     expect(countedMembers).toBe(1)
     expect(total).toEqual(run(members[2].fighter))
+  })
+
+  it('keeps exclusions independent when toggling entire units', () => {
+    const first = members.slice(0, 2)
+    const second = members.slice(2)
+    const out = updateExclusions(['a', 'c'], ['a', 'b'], false)
+
+    expect(out.toSorted()).toEqual(['a', 'b', 'c'])
+    expect(ofMu(first, out).countedMembers).toBe(0)
+
+    const restored = updateExclusions(out, ['a', 'b'], true)
+
+    expect(ofMu(first, restored).total).toEqual(ofMu(first).total)
+    expect(ofMu(second, restored).countedMembers).toBe(0)
+    expect(updateExclusions(restored, ['c'], true)).toEqual([])
   })
 
   it('keeps the curve\'s length when nobody counts, and is empty without members', () => {

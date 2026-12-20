@@ -226,12 +226,12 @@ function pillFactor(fighter: Fighter, scenario: Scenario, rules: FightRules, sta
   return sincePill < buffHours * HOUR_MS ? 1 + attack : 1 - attack
 }
 
-export const STEP_MINUTES = 15
+export const STEP_HOURS = 0.25
 
 /**
  * The hours ahead that forecast tables show, and how far the forecast runs.
  */
-export const HORIZONS = [1, 2, 4, 8, 12, 24]
+export const HORIZONS = [0, 1, 2, 4, 8, 12, 24]
 export const FORECAST_HOURS = HORIZONS.at(-1)!
 
 /**
@@ -263,7 +263,6 @@ export function memberPotential(
   start: number,
   hours: number,
 ): number[] {
-  const stepHours = STEP_MINUTES / 60
   const healthPerFood = (rules.foods[scenario.food] ?? 0) * fighter.healthMax
   const damage = hitDamage(fighter, scenario, rules)
   const cost = hitCost(fighter, rules)
@@ -271,15 +270,15 @@ export function memberPotential(
   let { health, hunger } = startingBars(fighter, scenario, start)
   let total = 0
   const running: number[] = []
-  for (let step = 0; step <= hours / stepHours; step++) {
+  for (let step = 0; step <= hours / STEP_HOURS; step++) {
     // A step's regen is hit as it comes in, so around the step's middle.
-    const at = start + Math.max(0, step - 0.5) * stepHours * HOUR_MS
+    const at = start + Math.max(0, step - 0.5) * STEP_HOURS * HOUR_MS
     total += ((health + hunger * healthPerFood) / cost) * damage * pillFactor(fighter, scenario, rules, start, at)
     running.push(total)
 
-    const help = step % (HELP_EVERY_HOURS / stepHours) === 0 ? HELP_HEALTH : 0
-    health = Math.min(fighter.healthMax, fighter.healthRegen * stepHours + help)
-    hunger = Math.min(fighter.hungerMax, fighter.hungerRegen * stepHours)
+    const help = step % (HELP_EVERY_HOURS / STEP_HOURS) === 0 ? HELP_HEALTH : 0
+    health = Math.min(fighter.healthMax, fighter.healthRegen * STEP_HOURS + help)
+    hunger = Math.min(fighter.hungerMax, fighter.hungerRegen * STEP_HOURS)
   }
 
   return running
@@ -289,7 +288,42 @@ export function memberPotential(
  * A running total's value `hours` from its start; 0 is what can be hit now.
  */
 export function totalAfter(running: number[], hours: number): number {
-  return running[Math.min(running.length - 1, Math.round((hours * 60) / STEP_MINUTES))] ?? 0
+  return running[Math.min(running.length - 1, Math.round(hours / STEP_HOURS))] ?? 0
+}
+
+/**
+ * A tie only counts as a crossover if the other MU pulls ahead.
+ */
+export function leadChanges(first: number[], second: number[]) {
+  const changes: { hours: number, damage: number, leader: 0 | 1 }[] = []
+  let previous = 0
+  let lead = 0
+  for (let i = 0; i < Math.min(first.length, second.length); i++) {
+    const gap = second[i] - first[i]
+    if (gap * lead < 0) {
+      // Intersect the two straight segments between forecast samples.
+      const fraction = previous / (previous - gap)
+      changes.push({
+        hours: (i - 1 + fraction) * STEP_HOURS,
+        damage: first[i - 1] + fraction * (first[i] - first[i - 1]),
+        leader: gap > 0 ? 1 : 0,
+      })
+    }
+
+    lead = gap || lead
+    previous = gap
+  }
+
+  return changes
+}
+
+/**
+ * Both rosters share one exclusion list. A checkbox only changes its own members.
+ */
+export function updateExclusions(out: string[], ids: string[], count: boolean): string[] {
+  const others = out.filter(id => !ids.includes(id))
+
+  return count ? others : [...others, ...ids]
 }
 
 /**

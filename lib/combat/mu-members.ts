@@ -1,7 +1,7 @@
+import type { Snapshot } from '@/lib/cache/memory'
 import type { Fighter } from '@/lib/combat/potential'
-import type { UserRow } from '@/lib/rows'
+import type { MURow, UserRow } from '@/lib/rows'
 
-import { getSnapshot } from '@/lib/cache/memory'
 import { DAY_MS, isOlderThan, parseIso } from '@/lib/format'
 
 export type MemberUser = Pick<
@@ -17,7 +17,7 @@ export type MemberUser = Pick<
   | 'combatMode'
 >
 
-export interface PotentialMember {
+interface PotentialMember {
   user: MemberUser
   fighter: Fighter
 
@@ -29,19 +29,20 @@ export interface PotentialMember {
   /**
    * When the next skill reset is allowed; null when unknown.
    */
-  skillResetReadyAt: string | null
+  skillResetReadyAt: number | null
 }
 
-/**
- * The members with their fight stats, for the damage potential. Inactive
- * members come along flagged.
- */
-export async function loadPotentialMembers(rows: UserRow[]) {
-  const { fighters, fightRules, gameConfig } = await getSnapshot()
+export type PotentialUnit = ReturnType<typeof buildPotentialUnit>
+
+export function buildPotentialUnit(mu: MURow, rows: UserRow[], { fighters, gameConfig }: Snapshot) {
   const inactiveDays = gameConfig.user?.isInactiveAfterDays ?? 3
   const resetCooldownDays = gameConfig.user?.resetSkillDaysCooldown
   const members = rows.flatMap((member): PotentialMember[] => {
     const fighter = fighters.get(member.id)
+    if (!fighter) {
+      return []
+    }
+
     const { id, username, avatarUrl, colorScheme, countryCode, buffStatus, buffEndsAt } = member
     const { lastConnectionAt, combatMode, skillsResetAt } = member
     const user = {
@@ -58,12 +59,14 @@ export async function loadPotentialMembers(rows: UserRow[]) {
 
     const active = !isOlderThan(lastConnectionAt, inactiveDays * DAY_MS)
     const resetAt = parseIso(skillsResetAt)
-    const skillResetReadyAt = resetAt && resetCooldownDays != null
-      ? new Date(resetAt + resetCooldownDays * DAY_MS).toISOString()
+    const skillResetReadyAt = resetAt != null && resetCooldownDays != null
+      ? resetAt + resetCooldownDays * DAY_MS
       : null
 
-    return fighter ? [{ fighter, user, active, skillResetReadyAt }] : []
+    return [{ fighter, user, active, skillResetReadyAt }]
   })
 
-  return { members, rules: fightRules, inactiveDays }
+  const { id, name, countryCode, memberCount, lastRefreshedAt } = mu
+
+  return { id, name, countryCode, memberCount, lastRefreshedAt, members, inactiveDays }
 }

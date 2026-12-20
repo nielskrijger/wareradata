@@ -14,6 +14,11 @@ explanation on [/about](https://wareradata.com/about).
 - **Detail pages** for each country, player, MU, party, alliance and battle,
   with hover cards on linked names and a **Refresh** button on players and MUs
   that pulls fresh data straight from the API.
+- **Damage potential** on each MU's Potential tab forecasts up to 24 hours of
+  damage. Choose **Compare MU** to add a second unit under the same conditions.
+  The shaded gap follows the leading MU's colour. Hover to compare totals or
+  tap the chart to pin a time. Tap the same point again to unpin it.
+  The URL keeps both the comparison and the members left out of each forecast.
 - **Factories and employees**: every player's companies, production, wages and
   employee rosters, with per-employee net value per day.
 - **Advise** at `/users/:id/advise`: a to-do list for a player's companies,
@@ -75,14 +80,14 @@ a few minutes. To seed the snapshot without starting the server, run
 
 ### Environment
 
-| Variable              | Default   | Purpose                                                                                     |
-| --------------------- | --------- | ------------------------------------------------------------------------------------------- |
-| `WARERA_API_KEY`      | (none)    | API key. Raises the rate limit; needed for factory data.                                    |
-| `DATA_DIR`            | `./.data` | Where snapshots and the battle archive are stored.                                          |
-| `MU_COMPARE_COLUMNS`  | (none)    | Extra member columns on `/mus/compare`: `build`, `skillReset`. Owner-only, comma-separated. |
-| `MU_PREDICTION_BONUS` | 50        | Battle bonus (0-135) the damage forecasts start from.                                       |
-| `MU_PREDICTION_PILL`  | `max`     | Pill plan the forecasts start from: `max`, `as-is` or `none`.                               |
-| `LOG_LEVEL`           | `info`    | pino log level.                                                                             |
+| Variable              | Default   | Purpose                                                                         |
+| --------------------- | --------- | ------------------------------------------------------------------------------- |
+| `WARERA_API_KEY`      | (none)    | API key. Raises the rate limit; needed for factory data.                        |
+| `DATA_DIR`            | `./.data` | Where snapshots and the battle archive are stored.                              |
+| `MU_COMPARE_COLUMNS`  | (none)    | Extra MU Potential columns, comma-separated. Supports `build` and `skillReset`. |
+| `MU_PREDICTION_BONUS` | 50        | Battle bonus (0-135) the damage forecasts start from.                           |
+| `MU_PREDICTION_PILL`  | `max`     | Pill plan the forecasts start from: `max`, `as-is` or `none`.                   |
+| `LOG_LEVEL`           | `info`    | pino log level.                                                                 |
 
 ### Scripts
 

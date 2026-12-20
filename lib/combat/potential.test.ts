@@ -1,5 +1,5 @@
 import type { Fighter, Scenario } from './potential'
-import type { GameConfig } from '@/lib/warera/api'
+import type { GameConfig, User } from '@/lib/warera/api'
 
 import { fc, it } from '@fast-check/vitest'
 import { describe, expect } from 'vitest'
@@ -8,6 +8,7 @@ import { HOUR_MS } from '@/lib/format'
 
 import {
   deriveFightRules,
+  fighterFromUser,
   leadChanges,
   memberPotential,
   muPotential,
@@ -20,10 +21,6 @@ import {
 
 const START = Date.UTC(2026, 11, 2, 20)
 
-/**
- * The parts of the live game config the fight rules read, plus a weapon that
- * must stay out of them.
- */
 const CONFIG = {
   battle: { healthCost: 10 },
   items: {
@@ -31,10 +28,16 @@ const CONFIG = {
     bread: { flatStats: { healthRegenPercent: 10 } },
     steak: { flatStats: { healthRegenPercent: 15 } },
     cookedFish: { flatStats: { healthRegenPercent: 20 } },
-    lightAmmo: { usage: 'ammo', flatStats: { percentAttack: 10 } },
-    ammo: { usage: 'ammo', flatStats: { percentAttack: 20 } },
-    heavyAmmo: { usage: 'ammo', flatStats: { percentAttack: 40 } },
-    sniper: { usage: 'weapon', rarity: 'epic', dynamicStats: { attack: [101, 130] } },
+    lightAmmo: { usage: 'ammo', rarity: 'uncommon', flatStats: { percentAttack: 10 } },
+    ammo: { usage: 'ammo', rarity: 'rare', flatStats: { percentAttack: 20 } },
+    heavyAmmo: { usage: 'ammo', rarity: 'epic', flatStats: { percentAttack: 40 } },
+    knife: { usage: 'weapon', rarity: 'common', dynamicStats: { attack: [21, 40], criticalChance: [1, 5] } },
+    sniper: { usage: 'weapon', rarity: 'epic', dynamicStats: { attack: [101, 130], criticalChance: [16, 20] } },
+    chest4: { rarity: 'epic', dynamicStats: { armor: [21, 30] } },
+    pants4: { rarity: 'epic', dynamicStats: { armor: [21, 30] } },
+    helmet4: { rarity: 'epic', dynamicStats: { criticalDamages: [71, 90] } },
+    gloves4: { rarity: 'epic', dynamicStats: { precision: [21, 25] } },
+    boots4: { rarity: 'epic', dynamicStats: { dodge: [21, 25] } },
   },
 } as unknown as GameConfig
 
@@ -45,6 +48,15 @@ const RULES = deriveFightRules(CONFIG, {})
  * with full bars, at +70% battle bonus.
  */
 const REALXATION: Fighter = {
+  base: {
+    attack: 275,
+    rankMultiplier: 1.27,
+    precision: 80,
+    critChance: 40,
+    critDamage: 200,
+    armor: 30,
+    dodge: 20,
+  },
   attack: (275 + 120) * 1.27,
   ammoPercent: 10,
   precision: 1,
@@ -63,10 +75,17 @@ const REALXATION: Fighter = {
   readAt: START,
 }
 
-const SCENARIO: Scenario = { bonus: 70, food: 'cookedFish', ammo: 'equipped', pill: 'as-is', full: false }
+const SCENARIO: Scenario = {
+  bonus: 70,
+  food: 'cookedFish',
+  equipment: 'equipped',
+  ammo: 'equipped',
+  pill: 'as-is',
+  full: false,
+}
 
 function run(fighter: Fighter, scenario: Partial<Scenario> = {}): number[] {
-  return memberPotential(fighter, { ...SCENARIO, ...scenario }, RULES, START, 24)
+  return memberPotential(fighter, { ...SCENARIO, ...scenario }, RULES, START, 24).running
 }
 
 function day(fighter: Fighter, scenario: Partial<Scenario>): number {
@@ -82,13 +101,79 @@ function perStep(running: number[]): number[] {
 
 describe('deriveFightRules', () => {
   it('reads health per hit, the pill, foods and ammo from the config', () => {
-    expect(RULES).toEqual({
+    expect(RULES).toMatchObject({
       healthPerHit: 10,
       pill: { attack: 0.6, buffHours: 8, debuffHours: 15.5 },
       foods: { bread: 0.1, steak: 0.15, cookedFish: 0.2 },
       ammo: { lightAmmo: 10, ammo: 20, heavyAmmo: 40 },
       defaults: { bonus: 50, pill: 'max' },
     })
+  })
+
+  it('only offers complete sets and takes each roll at the midpoint', () => {
+    expect(RULES.equipment).toEqual({
+      epic: {
+        tier: 4,
+        attack: 115.5,
+        critChance: 18,
+        critDamage: 80.5,
+        precision: 23,
+        armor: 51,
+        dodge: 23,
+        scoresByAmmoBonus: { 0: 50, 10: 54, 20: 56, 40: 58 },
+      },
+    })
+  })
+})
+
+describe('forecast equipment', () => {
+  it('removes equipped bonuses and their overflow while keeping other skill bonuses', () => {
+    const user = {
+      skills: {
+        attack: { value: 275, weapon: 120, overflow: 40, militaryRankPercent: 27, ammoPercent: 10 },
+        precision: { value: 75, strategic: 10, equipment: 25, limited: -10, total: 100 },
+        criticalChance: { value: 80, weapon: 30, limited: -10, total: 100 },
+        criticalDamages: { value: 200, equipment: 100, overflow: 40, total: 340 },
+        armor: { total: 81, equipment: 51, totalAfterSoftCap: 67 },
+        dodge: { total: 43, equipment: 23, totalAfterSoftCap: 52 },
+        health: { currentBarValue: 140, total: 140, hourlyBarRegen: 14 },
+        hunger: { currentBarValue: 7, total: 7, hourlyBarRegen: 0.7 },
+      },
+    } as unknown as User
+
+    expect(fighterFromUser(user, START)).toMatchObject({
+      attack: (275 + 120 + 40) * 1.27,
+      critDamage: 3.4,
+      base: { ...REALXATION.base, precision: 85, critChance: 80 },
+    })
+  })
+
+  it('replaces gear, recalculates both overflows and caps, and preserves rank and ammo', () => {
+    const fighter = { ...REALXATION, base: { ...REALXATION.base, critChance: 86 } }
+    const expected = {
+      ...fighter,
+      attack: (275 + 115.5 + 3 * 4) * 1.27,
+      precision: 1,
+      critChance: 1,
+      critDamage: (200 + 80.5 + 4 * 4) / 100,
+      armor: 0.67,
+      dodge: 0.52,
+    }
+
+    expect(run(fighter, { equipment: 'epic' })).toEqual(run(expected))
+    expect(run(fighter, { equipment: 'missing' })).toEqual(run(fighter))
+  })
+
+  it('scores the set with each member’s own ammo or the shared ammo selection', () => {
+    const members = [{ user: { id: 'one' }, fighter: REALXATION, active: true }]
+    const scenario = { ...SCENARIO, equipment: 'epic' }
+    const result = muPotential(members, scenario, RULES, START, 24)
+    const heavy = muPotential(members, { ...scenario, ammo: 'heavyAmmo' }, RULES, START, 24)
+    expect(result.rows[0].gear).toEqual({ tier: 4, score: 54 })
+    expect(heavy.rows[0].gear).toEqual({ tier: 4, score: 58 })
+    expect(heavy.total[0] / result.total[0]).toBeCloseTo(1.4 / 1.1)
+    expect(heavy.rows[0].bars).toEqual(result.rows[0].bars)
+    expect(muPotential(members, SCENARIO, RULES, START, 24).rows[0].gear).toBeNull()
   })
 })
 
@@ -191,6 +276,7 @@ describe('memberPotential', () => {
  * Any fighter the game can produce.
  */
 const fighterArb = fc.record({
+  base: fc.constant(REALXATION.base),
   attack: fc.double({ min: 50, max: 1000, noNaN: true }),
   ammoPercent: fc.constantFrom(0, 10, 20, 40),
   precision: fc.double({ min: 0, max: 1, noNaN: true }),
@@ -218,6 +304,7 @@ const fighterArb = fc.record({
 }))
 
 const scenarioArb = fc.record({
+  equipment: fc.constantFrom('equipped', 'epic'),
   bonus: fc.integer({ min: 0, max: 135 }),
   food: fc.constantFrom('bread', 'steak', 'cookedFish'),
   ammo: fc.constantFrom('equipped', 'lightAmmo', 'ammo', 'heavyAmmo'),

@@ -7,6 +7,7 @@ import type { Range } from '@/lib/query'
 import { ArrowDown, ArrowUp, Pin } from 'lucide-react'
 import { useState } from 'react'
 
+import { Avatar } from '@/components/avatar'
 import { BuffIndicator } from '@/components/badges/buff-badge'
 import { CombatModeBadge } from '@/components/badges/combat-mode-badge'
 import { GearScorePill } from '@/components/badges/gear-score-pill'
@@ -32,11 +33,11 @@ import { compareMembers, forecastTime, rosterAtStep } from './roster'
 type Column = Sort['key']
 
 const headers: Record<Column, [string, string, string]> = {
-  member: ['Member', 'w-36 @4xl:w-43', 'Player name'],
+  member: ['Member', 'w-38 @4xl:w-48', 'Player name and unit color when comparing'],
   damage: ['Damage', 'w-30 @4xl:w-36', 'Damage and share of the selected MU total at this time'],
   health: ['Health now', 'w-20 @4xl:w-24', 'Health at the start of the forecast'],
   hunger: ['Hunger now', 'w-21 @4xl:w-24', 'Hunger at the start of the forecast'],
-  gear: ['Gear', 'w-16 @4xl:w-17', 'Equipped gear score out of 100'],
+  gear: ['Gear', 'w-16 @4xl:w-17', 'Gear score out of 100 for the selected equipment'],
   buff: ['Buff', 'w-20 @4xl:w-22', 'Time left on the attack buff or debuff at the selected time'],
   skills: ['Skills', 'w-28 @4xl:w-29', 'War share of skill points. Red shows war and green shows economy.'],
   stockpile: ['Stockpile', 'w-20 @4xl:w-22', 'Items, cash, equipment and weapons relative to the roster median'],
@@ -164,20 +165,22 @@ export function MemberTable({ forecasts, start, pinned, pill, plan, columns, sto
                         />
                       )
                     : <InactiveCheckbox member={member} />}
-                  {comparing && (
-                    <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: member.color }}
-                      title={member.unit.name}
-                    />
-                  )}
                   <UserHoverCard userId={member.user.id}>
                     <InternalLink
                       href={detailHref('user', member.user.id, member.user.username)}
                       bold
-                      className={cn('block truncate', !member.counted && 'opacity-50')}
+                      className={cn('flex items-center gap-2', !member.counted && 'opacity-50')}
                     >
-                      {member.user.username}
+                      <span aria-hidden className="shrink-0" title={comparing ? member.unit.name : undefined}>
+                        <Avatar
+                          src={member.user.avatarUrl}
+                          name={member.user.username}
+                          size={20}
+                          style={comparing ? { boxShadow: `0 0 0 2px ${member.color}` } : undefined}
+                        />
+                      </span>
+                      <span className="truncate">{member.user.username}</span>
+                      {comparing && <span className="sr-only"> ({member.unit.name})</span>}
                     </InternalLink>
                   </UserHoverCard>
                 </div>
@@ -220,7 +223,7 @@ function DamageCell({ member, peak }: { member: Member, peak: number }) {
       </div>
       {counted && (
         <StackedBar
-          className="h-1.5 bg-muted"
+          className="h-1.5"
           total={peak}
           segments={[
             { key: 'now', value: now, color: COLOR.orange },
@@ -286,7 +289,8 @@ function stat(key: Column, member: Member, range: Range | undefined) {
   switch (key) {
     case 'health':
     case 'hunger': return <span style={{ color: heatTextColor(values[key]) }}>{values[key]}%</span>
-    case 'gear': return values.gear == null ? <EmptyDash /> : <GearScorePill score={values.gear} />
+    case 'gear':
+      return values.gear == null ? <EmptyDash /> : <GearScorePill score={values.gear} tier={member.presetTier} />
     case 'buff': return <BuffIndicator status={effect.status} remaining={effect.remaining} endsAt={endsAt} />
     case 'skills': return <Skills share={values.skills} member={member} />
     case 'stockpile': {

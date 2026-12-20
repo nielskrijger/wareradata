@@ -1,7 +1,8 @@
+import type { EquipmentPreset } from '@/lib/gear/score'
 import type { GameConfig, User } from '@/lib/warera/api'
 
 import { HOUR_MS, parseIso } from '@/lib/format'
-import { deriveGearLookup } from '@/lib/gear/score'
+import { deriveEquipmentPresets, deriveGearLookup } from '@/lib/gear/score'
 
 /**
  * `max` has everyone pill whenever they can, `as-is` keeps today's pills.
@@ -31,6 +32,11 @@ export interface FightRules {
    * Attack bonus percent of each ammo, by item code.
    */
   ammo: Record<string, number>
+  equipment: Record<string, EquipmentPreset>
+  armorCap: number
+  dodgeCap: number
+  precisionOverflow: number
+  critOverflow: number
 
   /**
    * Where a forecast starts before the viewer changes anything; the owner sets
@@ -78,6 +84,7 @@ interface ConfigItem {
 export function deriveFightRules(config: GameConfig, env: Env = process.env): FightRules {
   const items = Object.entries((config.items ?? {}) as unknown as Record<string, ConfigItem>)
   const pill = items.find(([, item]) => item.flatStats?.buffDurationHours)?.[1].flatStats
+  const gear = deriveGearLookup(config)
 
   return {
     healthPerHit: config.battle?.healthCost ?? 10,
@@ -91,7 +98,12 @@ export function deriveFightRules(config: GameConfig, env: Env = process.env): Fi
 
       return healPercent ? [[code, healPercent / 100]] : []
     })),
-    ammo: deriveGearLookup(config).ammoBonusByCode,
+    ammo: gear.ammoBonusByCode,
+    equipment: deriveEquipmentPresets(config, gear),
+    armorCap: config.skills?.armor?.softCap ?? 40,
+    dodgeCap: config.skills?.dodge?.softCap ?? 40,
+    precisionOverflow: config.skills?.precision?.skillOverflowValue ?? 4,
+    critOverflow: config.skills?.criticalChance?.skillOverflowValue ?? 4,
     defaults: predictionDefaults(env),
   }
 }
@@ -101,6 +113,19 @@ export function deriveFightRules(config: GameConfig, env: Env = process.env): Fi
  * 0-1; armor and dodge are the game's effective values (after the soft cap).
  */
 export interface Fighter {
+  /**
+   * Raw points preserve bonuses that would be lost by reversing capped percentages.
+   */
+  base: {
+    attack: number
+    rankMultiplier: number
+    precision: number
+    critChance: number
+    critDamage: number
+    armor: number
+    dodge: number
+  }
+
   /**
    * Skill + weapon + precision overflow, times the military rank bonus: attack
    * before ammo and the pill.
@@ -138,16 +163,26 @@ export function fighterFromUser(user: User, fallbackReadAt: number): Fighter | n
   }
 
   const fraction = (percent: number | undefined) => Math.min(100, percent ?? 0) / 100
-  const { attack, health, hunger } = skills
+  const { attack, health, hunger, precision, criticalChance, criticalDamages, armor, dodge } = skills
+  const rankMultiplier = 1 + attack.militaryRankPercent / 100
 
   return {
-    attack: (attack.value + (attack.weapon ?? 0) + (attack.overflow ?? 0)) * (1 + attack.militaryRankPercent / 100),
+    base: {
+      attack: attack.value,
+      rankMultiplier,
+      precision: precision.total - (precision.equipment ?? 0) - (precision.limited ?? 0),
+      critChance: criticalChance.total - (criticalChance.weapon ?? 0) - (criticalChance.limited ?? 0),
+      critDamage: criticalDamages.total - (criticalDamages.equipment ?? 0) - (criticalDamages.overflow ?? 0),
+      armor: armor.total - (armor.equipment ?? 0),
+      dodge: dodge.total - (dodge.equipment ?? 0),
+    },
+    attack: (attack.value + (attack.weapon ?? 0) + (attack.overflow ?? 0)) * rankMultiplier,
     ammoPercent: attack.ammoPercent,
-    precision: fraction(skills.precision.total),
-    critChance: fraction(skills.criticalChance.total),
-    critDamage: skills.criticalDamages.total / 100,
-    armor: fraction(skills.armor.totalAfterSoftCap),
-    dodge: fraction(skills.dodge.totalAfterSoftCap),
+    precision: fraction(precision.total),
+    critChance: fraction(criticalChance.total),
+    critDamage: criticalDamages.total / 100,
+    armor: fraction(armor.totalAfterSoftCap),
+    dodge: fraction(dodge.totalAfterSoftCap),
     health: health.currentBarValue,
     healthMax: health.total,
     healthRegen: health.hourlyBarRegen,
@@ -166,6 +201,7 @@ export interface Scenario {
    */
   bonus: number
   food: string
+  equipment: string
 
   /**
    * An ammo item code, or `equipped` for what each member has on.
@@ -179,12 +215,30 @@ export interface Scenario {
   full: boolean
 }
 
+function equip(fighter: Fighter, set: EquipmentPreset, rules: FightRules): Fighter {
+  const { base } = fighter
+  const precision = base.precision + set.precision
+  const critChance = base.critChance + set.critChance
+  const attackBonus = Math.max(0, precision - 100) * rules.precisionOverflow
+  const critBonus = Math.max(0, critChance - 100) * rules.critOverflow
+  const effective = (points: number, cap: number) => Math.round(100 * points / (points + cap)) / 100
+
+  return {
+    ...fighter,
+    attack: (base.attack + set.attack + attackBonus) * base.rankMultiplier,
+    precision: Math.min(100, precision) / 100,
+    critChance: Math.min(100, critChance) / 100,
+    critDamage: (base.critDamage + set.critDamage + critBonus) / 100,
+    armor: effective(base.armor + set.armor, rules.armorCap),
+    dodge: effective(base.dodge + set.dodge, rules.dodgeCap),
+  }
+}
+
 /**
  * Average damage of one hit before the pill: misses do half and can't crit.
  */
-function hitDamage(fighter: Fighter, scenario: Scenario, rules: FightRules): number {
-  const ammoPercent = scenario.ammo === 'equipped' ? fighter.ammoPercent : rules.ammo[scenario.ammo] ?? 0
-  const attack = fighter.attack * (1 + ammoPercent / 100) * (1 + scenario.bonus / 100)
+function hitDamage(fighter: Fighter, ammoPercent: number, bonus: number): number {
+  const attack = fighter.attack * (1 + ammoPercent / 100) * (1 + bonus / 100)
   const { precision, critChance, critDamage } = fighter
 
   return attack * (precision * (1 + critChance * critDamage) + (1 - precision) * 0.5)
@@ -249,9 +303,7 @@ export function startingBars(fighter: Fighter, scenario: Scenario, start: number
 }
 
 /**
- * Running damage total at `start` and after each step, if the member hits with
- * every point of health they get: their stored health and hunger right away,
- * then regen as it comes in.
+ * Spend stored bars immediately and regenerated points as they arrive.
  */
 export function memberPotential(
   fighter: Fighter,
@@ -259,12 +311,20 @@ export function memberPotential(
   rules: FightRules,
   start: number,
   hours: number,
-): number[] {
-  const healthPerFood = (rules.foods[scenario.food] ?? 0) * fighter.healthMax
-  const damage = hitDamage(fighter, scenario, rules)
-  const cost = hitCost(fighter, rules)
+) {
+  const preset = rules.equipment[scenario.equipment]
+  const equipped = preset ? equip(fighter, preset, rules) : fighter
+  const ammo = scenario.ammo === 'equipped' ? fighter.ammoPercent : rules.ammo[scenario.ammo] ?? 0
+  const gear = preset
+    ? { tier: preset.tier, score: preset.scoresByAmmoBonus[ammo] ?? preset.scoresByAmmoBonus[0] }
+    : null
 
-  let { health, hunger } = startingBars(fighter, scenario, start)
+  const healthPerFood = (rules.foods[scenario.food] ?? 0) * fighter.healthMax
+  const damage = hitDamage(equipped, ammo, scenario.bonus)
+  const cost = hitCost(equipped, rules)
+
+  const bars = startingBars(fighter, scenario, start)
+  let { health, hunger } = bars
   let total = 0
   const running: number[] = []
   for (let step = 0; step <= hours / STEP_HOURS; step++) {
@@ -279,7 +339,7 @@ export function memberPotential(
     hunger = Math.min(fighter.hungerMax, fighter.hungerRegen * STEP_HOURS)
   }
 
-  return running
+  return { bars, running, gear }
 }
 
 /**
@@ -339,8 +399,7 @@ export function muPotential<Member extends { fighter: Fighter, user: { id: strin
 ) {
   const rows = members.map(member => ({
     ...member,
-    bars: startingBars(member.fighter, scenario, start),
-    running: memberPotential(member.fighter, scenario, rules, start, hours),
+    ...memberPotential(member.fighter, scenario, rules, start, hours),
     counted: member.active && !out.includes(member.user.id),
   }))
 

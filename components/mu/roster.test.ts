@@ -14,6 +14,7 @@ const row: Forecast['rows'][number] = {
   user: {
     id: 'a',
     username: 'Alice',
+    avatarUrl: null,
     lastConnectionAt: null,
     combatMode: 'war',
     gearScore: 80,
@@ -23,6 +24,7 @@ const row: Forecast['rows'][number] = {
     warShare: 0.8,
   },
   fighter: {
+    base: { attack: 100, rankMultiplier: 1, precision: 100, critChance: 0, critDamage: 100, armor: 0, dodge: 0 },
     health: 70,
     healthMax: 140,
     healthRegen: 14,
@@ -43,6 +45,7 @@ const row: Forecast['rows'][number] = {
   skillResetReadyAt: null,
   active: true,
   counted: true,
+  gear: null,
   bars: { health: 70, hunger: 3 },
   running,
 }
@@ -57,6 +60,20 @@ const forecast: Forecast = {
 }
 
 describe('potential roster', () => {
+  it('uses the selected equipment for scores, sorting and the MU average', () => {
+    const rows = [
+      { ...row, gear: { score: 54, tier: 4 } },
+      { ...other, gear: { score: 58, tier: 4 }, counted: true },
+    ]
+
+    const group = rosterAtStep({ ...forecast, rows, countedMembers: 2 }, 24, 0, 'as-is', pill)
+    const [a, b] = group.members
+    expect(group.gear).toBe(56)
+    expect(a.presetTier).toBe(4)
+    expect(compareMembers(a, b, { key: 'gear', descending: true })).toBeGreaterThan(0)
+    expect(rosterAtStep(forecast, 24, 0, 'as-is', pill).gear).toBe(80)
+  })
+
   it('keeps starting bars fixed while damage and the pill countdown follow the pin', () => {
     for (const [step, damage] of running.entries()) {
       const group = rosterAtStep(forecast, step, 0, 'as-is', pill)
